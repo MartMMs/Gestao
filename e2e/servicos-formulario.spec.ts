@@ -2,7 +2,7 @@ import { test, expect } from '@playwright/test';
 import { CONTAS, E2E_PASSWORD, apiBase, loginPelaTela, postLogin } from './credenciais';
 
 /**
- * Formulário de serviço em três grupos (dados básicos, preço e tempo, quem pode atender): campos achados pelo rótulo
+ * Formulário de serviço em blocos (básico, quem pode atender, participação, totem): campos achados pelo rótulo
  * (o leitor de tela anuncia), total na agenda calculado e edição a partir do card.
  */
 test('serviço: cria pelo formulário agrupado e edita a partir do card', async ({ page, request }) => {
@@ -12,7 +12,7 @@ test('serviço: cria pelo formulário agrupado e edita a partir do card', async 
   await page.getByRole('button', { name: /Serviços$/ }).click();
 
   const form = page.getByRole('region', { name: 'Novo serviço' });
-  await expect(form.getByRole('group', { name: '1. Dados básicos' })).toBeVisible();
+  await expect(form.getByRole('group', { name: '1. Básico' })).toBeVisible();
   await form.getByLabel(/^Nome/).fill(nome);
   // Categoria é uma lista com "+ Criar categoria…": cria uma nova sem perder o resto do formulário
   await form.getByRole('combobox', { name: /^Categoria/ }).selectOption('__nova__');
@@ -20,6 +20,7 @@ test('serviço: cria pelo formulário agrupado e edita a partir do card', async 
   await form.getByRole('button', { name: 'Criar e usar' }).click();
   await form.getByLabel(/^Preço/).fill('120');
   await form.getByLabel(/^Duração/).fill('50');
+  await form.getByText('Opções avançadas').click();
   await form.getByLabel(/^Preparo/).fill('10');
   await expect(form).toContainText('Ocupa a agenda por');
   await form.getByLabel('Regra').selectOption('cargo');
