@@ -37,6 +37,9 @@ export const chaveTravaProfissional = (data: string, minutos: number, colaborado
   `lock:slot:${data}:${minutosParaHorario(minutos)}:${colaboradorId}`;
 export const chaveTravaSala = (data: string, minutos: number, salaId: string) =>
   `lock:sala:${data}:${minutosParaHorario(minutos)}:${salaId}`;
+// Uma chave por vaga da sala (capacidade): cada pessoa de uma reserva em andamento segura uma
+export const chaveVagaSala = (data: string, minutos: number, salaId: string, vaga: number) =>
+  `${chaveTravaSala(data, minutos, salaId)}:${vaga}`;
 
 // Blocos de 30 min (alinhados) que cobrem o intervalo [inicio, fim)
 export const blocosDoIntervalo = (inicioMin: number, fimMin: number) => {
@@ -237,19 +240,38 @@ export const verificarConflito = async (
   return null;
 };
 
-export const verificarConflitoSala = async (
+type AgendadoNaSala = { salaId: string | null; inicioMin: number; fimMin: number; quantidadePessoas?: number | null; reservaPrincipalId?: string | null };
+
+// Pessoas na sala no intervalo. Cada reserva conta a sua quantidade; os agendamentos ligados ("um profissional
+// por pessoa") já estão na conta do principal
+export const ocupacaoSala = (agendados: AgendadoNaSala[], salaId: string, inicioMin: number, fimMin: number) =>
+  agendados
+    .filter((ag) => ag.salaId === salaId && !ag.reservaPrincipalId && intervalosSobrepoem(inicioMin, fimMin, ag.inicioMin, ag.fimMin))
+    .reduce((soma, ag) => soma + (ag.quantidadePessoas || 1), 0);
+
+/**
+ * Vagas livres da sala no intervalo (o bloco de 30 min mais cheio decide): capacidade menos as pessoas já agendadas
+ * e menos as vagas seguras por reservas do totem de outras sessões. `agendados` evita reler o dia num laço.
+ */
+export const vagasLivresSala = async (
   db: DbOuTransacao,
-  salaId: string,
+  sala: { id: string; capacidade: number },
   inicio: Date,
   duracaoMin: number,
-  sessaoPropria?: string,
+  { sessaoPropria, agendados }: { sessaoPropria?: string; agendados?: AgendadoNaSala[] } = {},
 ) => {
   const { data, minutos: inicioMin } = partesNoFuso(inicio);
-  const fimMin = inicioMin + duracaoMin;
-  const doDia = await agendamentosDoDia(db, data, { salaId });
-  if (doDia.some((ag) => intervalosSobrepoem(inicioMin, fimMin, ag.inicioMin, ag.fimMin))) return true;
-  const chaves = blocosDoIntervalo(inicioMin, fimMin).map((t) => chaveTravaSala(data, t, salaId));
-  return existeTrava(chaves, sessaoPropria);
+  const doDia = agendados ?? await agendamentosDoDia(db, data, { salaId: sala.id });
+  let livres = sala.capacidade;
+  for (const t of blocosDoIntervalo(inicioMin, inicioMin + duracaoMin)) {
+    let ocupadas = ocupacaoSala(doDia, sala.id, t, t + INTERVALO_SLOT_TOTEM_MIN);
+    for (let vaga = 0; vaga < sala.capacidade; vaga += 1) {
+      const dono = await redisService.get(chaveVagaSala(data, t, sala.id, vaga));
+      if (dono && dono !== sessaoPropria) ocupadas += 1;
+    }
+    livres = Math.min(livres, sala.capacidade - ocupadas);
+  }
+  return livres;
 };
 
 const formatarDataHora = (instante: Date) => formatarDataHoraBR(instante);

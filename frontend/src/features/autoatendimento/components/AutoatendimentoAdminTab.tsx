@@ -320,7 +320,7 @@ export function AutoatendimentoAdminTab() {
               className="w-full bg-surface-container-low border border-outline-variant/30 rounded-xl p-3 text-xs font-semibold text-on-surface focus:ring-1 focus:ring-primary cursor-pointer"
             >
               <option value={5}>5 minutos (Checkout Rápido)</option>
-              <option value={10}>10 minutos (Recomendado para Spas)</option>
+              <option value={10}>10 minutos (recomendado)</option>
               <option value={15}>15 minutos (Maior tranquilidade no Pix)</option>
               <option value={20}>20 minutos (Folgado)</option>
             </select>

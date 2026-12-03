@@ -78,13 +78,14 @@ export async function fetchAutoatendimentoServicos(): Promise<Service[]> {
 
 export async function fetchAutoatendimentoDisponibilidade(
   servicoIdsOrId: string | string[],
-  data: string
+  data: string,
+  pessoas = 1,
 ): Promise<AutoatendimentoDisponibilidadeResponse> {
   const queryParam = Array.isArray(servicoIdsOrId)
     ? `servicoIds=${encodeURIComponent(servicoIdsOrId.join(','))}`
     : `servicoId=${encodeURIComponent(servicoIdsOrId)}`;
 
-  const res = await fetchTotem(`${getBaseUrl()}/disponibilidade?${queryParam}&data=${encodeURIComponent(data)}`);
+  const res = await fetchTotem(`${getBaseUrl()}/disponibilidade?${queryParam}&data=${encodeURIComponent(data)}&pessoas=${pessoas}`);
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
     throw new Error(err.erro || 'Falha ao buscar horários disponíveis.');
@@ -98,7 +99,9 @@ export async function reservarSlotAutoatendimento(params: {
   data: string;
   horario: string;
   terapeutaId?: string;
+  terapeutaIds?: string[];
   salaId?: string;
+  pessoas?: number;
 }): Promise<{
   sucesso: boolean;
   sessionToken: string;
@@ -141,6 +144,18 @@ export async function consultarSessaoAutoatendimento(
   return data;
 }
 
+// Identificação rápida: só diz se há cadastro com este CPF ou telefone (a API nunca devolve dados dele)
+export async function identificarClienteTotem(documento: string): Promise<{ encontrado: boolean }> {
+  const res = await fetchTotem(`${getBaseUrl()}/identificar`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ documento }),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.erro || 'Não foi possível consultar o cadastro agora. Preencha seus dados para continuar.');
+  return data;
+}
+
 // Dados que o cliente digita na identificação e seguem até a confirmação
 export type DadosClienteTotem = {
   nome: string;
@@ -153,6 +168,10 @@ export type DadosClienteTotem = {
   consentimentoVersao: string;
   // Respostas do formulário configurável ({ campoId: valor }); a API valida e grava a ficha
   respostas?: Record<string, ValorResposta>;
+  // Identificação rápida com cadastro encontrado: só o CPF/telefone digitado (nome, telefone e cpf vão vazios)
+  documento?: string;
+  // Quem vem junto (serviço de casal/grupo que pede): nome e CPF de cada um
+  acompanhantes?: Array<{ nome: string; cpf: string }>;
 };
 
 export async function confirmarPagamentoAutoatendimento(params: {

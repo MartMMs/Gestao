@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { horarioParaMinutos } from '@shared/agenda';
+import { duracaoTotal, horarioParaMinutos } from '@shared/agenda';
 import { Service, AutoatendimentoSlot, AutoatendimentoReservaSession } from '../../../types';
 import {
   fetchAutoatendimentoDisponibilidade,
@@ -12,6 +12,10 @@ import { dataHumana } from './StepIdentification';
 interface StepScheduleProps {
   services?: Service[];
   service?: Service;
+  // Serviço de casal/grupo: quantas pessoas (o servidor confere a faixa)
+  pessoas?: number;
+  // Quanto tempo o horário fica seguro depois de reservado (configuração do totem)
+  tempoLockMinutos?: number;
   onSlotReserved: (session: {
     sessionToken: string;
     lockExpiresAt: number;
@@ -26,16 +30,16 @@ const MONTHS = [
   'Jul', 'Ago', 'Set', 'Out', 'Nov', 'Dez',
 ];
 
-export function StepSchedule({ services, service, onSlotReserved, onBack }: StepScheduleProps) {
+export function StepSchedule({ services, service, pessoas = 1, tempoLockMinutos = 10, onSlotReserved, onBack }: StepScheduleProps) {
   const activeServices = React.useMemo(() => {
     if (services && services.length > 0) return services;
     if (service) return [service];
     return [];
   }, [services, service]);
 
-  const totalDuration = React.useMemo(() => {
-    return activeServices.reduce((sum, s) => sum + (s.duracao || 60), 0);
-  }, [activeServices]);
+  // Mesma conta do servidor: atendimento + preparo de cada serviço
+  const totalDuration = duracaoTotal(activeServices);
+  const comPreparo = activeServices.some((s) => (s.tempoHigienizacaoMin ?? 0) > 0);
 
   const serviceNames = React.useMemo(() => {
     return activeServices.map((s) => s.nome).join(' + ') || 'Atendimento Personalizado';
@@ -81,7 +85,7 @@ export function StepSchedule({ services, service, onSlotReserved, onBack }: Step
     setSelectedSlot(null);
     try {
       const ids = activeServices.map((s) => s.id);
-      const res = await fetchAutoatendimentoDisponibilidade(ids, dateStr);
+      const res = await fetchAutoatendimentoDisponibilidade(ids, dateStr, pessoas);
       if (ultimaBuscaRef.current !== dateStr) return;
       setSlots(res.slots || []);
       setMensagemSemHorario(res.mensagem ?? null);
@@ -96,7 +100,7 @@ export function StepSchedule({ services, service, onSlotReserved, onBack }: Step
 
   useEffect(() => {
     loadDisponibilidade(selectedDate);
-  }, [selectedDate, activeServices]);
+  }, [selectedDate, activeServices, pessoas]);
 
   // Trava síncrona: o estado isLocking só muda no próximo render, e dois toques rápidos criariam duas reservas
   const reservandoRef = useRef(false);
@@ -115,7 +119,9 @@ export function StepSchedule({ services, service, onSlotReserved, onBack }: Step
         data: selectedDate,
         horario: selectedSlot.horario,
         terapeutaId: selectedSlot.terapeuta?.id,
+        terapeutaIds: selectedSlot.terapeutas?.map((t) => t.id),
         salaId: selectedSlot.sala?.id,
+        pessoas,
       });
 
       onSlotReserved({
@@ -213,7 +219,7 @@ export function StepSchedule({ services, service, onSlotReserved, onBack }: Step
                       isSelected ? 'text-on-primary/80' : 'text-on-surface-variant/80'
                     }`}
                   >
-                    {slot.terapeuta.nome.split(' ')[0]}
+                    {(slot.terapeutas ?? [slot.terapeuta]).map((t) => t.nome.split(' ')[0]).join(' + ')}
                   </p>
                 )}
                 {!slot.disponivel && (
@@ -237,7 +243,7 @@ export function StepSchedule({ services, service, onSlotReserved, onBack }: Step
           Disponibilidade em Tempo Real
         </h2>
         <p className="text-sm text-on-surface-variant font-body">
-          {serviceNames} · <strong>{totalDuration} min de atendimento</strong> (sessão contínua com higienização inclusa)
+          {serviceNames}{pessoas > 1 ? ` · ${pessoas} pessoas` : ''} · <strong>{totalDuration} min</strong>{comPreparo ? ' (com o tempo de preparo incluído)' : ''}
         </p>
       </div>
 
@@ -288,7 +294,7 @@ export function StepSchedule({ services, service, onSlotReserved, onBack }: Step
             <span className="material-symbols-outlined text-3xl animate-spin text-primary">
               progress_activity
             </span>
-            <p className="text-xs">Consultando profissionais e salas disponíveis...</p>
+            <p className="text-xs">Consultando horários disponíveis...</p>
           </div>
         ) : slots.length === 0 ? (
           <div className="h-48 flex flex-col items-center justify-center gap-2 text-on-surface-variant text-center">
@@ -329,7 +335,7 @@ export function StepSchedule({ services, service, onSlotReserved, onBack }: Step
                 {dataHumana(selectedDate)} às <strong className="text-primary">{selectedSlot.horario}</strong>
               </span>
               <span className="text-xs text-on-surface-variant">
-                {selectedSlot.sala?.nome} · {selectedSlot.terapeuta?.nome}
+                {[selectedSlot.sala?.nome, (selectedSlot.terapeutas ?? []).map((t) => t.nome).join(', ') || selectedSlot.terapeuta?.nome].filter(Boolean).join(' · ')}
               </span>
             </div>
           )}
@@ -353,7 +359,7 @@ export function StepSchedule({ services, service, onSlotReserved, onBack }: Step
               </>
             ) : (
               <>
-                <span>Garantir Reserva (10 min)</span>
+                <span>Garantir Reserva ({tempoLockMinutos} min)</span>
                 <span className="material-symbols-outlined text-[18px]">lock_clock</span>
               </>
             )}

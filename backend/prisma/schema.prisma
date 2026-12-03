@@ -65,7 +65,9 @@ model Cliente {
   removidoEm   DateTime?
   // LGPD: cliente pediu para não receber lembretes no WhatsApp
   naoReceberWhatsapp Boolean @default(false)
-  agendamentos Agendamento[]
+  agendamentos Agendamento[] @relation("ClienteTitular")
+  // Atendimentos em que veio como acompanhante (casal/grupo do totem)
+  acompanhou   Agendamento[] @relation("AgendamentoAcompanhantes")
   fichas       FichaPreenchida[]
 }
 
@@ -144,11 +146,18 @@ model Agendamento {
   reservaToken     String?     @unique
   // Referência da cobrança no gateway (aleatória): o token da reserva é credencial e não sai do servidor
   referenciaPagamento String?  @unique
+  // Serviço para mais de uma pessoa: quantas, e o cadastro de quem vem junto (nome + CPF digitados no totem)
+  quantidadePessoas Int        @default(1)
+  acompanhantes     Cliente[]  @relation("AgendamentoAcompanhantes")
+  // "Um profissional por pessoa": cada profissional tem o seu agendamento, ligado ao principal (que guarda o pagamento)
+  reservaPrincipalId String?
 
   colaborador   Colaborador @relation(fields: [colaboradorId], references: [id])
-  cliente       Cliente     @relation(fields: [clienteId], references: [id])
+  cliente       Cliente     @relation("ClienteTitular", fields: [clienteId], references: [id])
   sala          Sala?       @relation(fields: [salaId], references: [id])
   servicos      Servico[]
+
+  @@index([reservaPrincipalId])
 }
 
 model Bloqueio {

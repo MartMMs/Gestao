@@ -186,6 +186,9 @@ export interface AutoatendimentoSlot {
   horario: string;
   disponivel: boolean;
   terapeuta?: { id: string; nome: string; especialidade: string };
+  // Um por pessoa quando o serviço pede (o primeiro é o "terapeuta")
+  terapeutas?: Array<{ id: string; nome: string }>;
+  // Ausente quando o serviço não usa sala
   sala?: { id: string; nome: string; numero: number | null };
   motivoIndisponibilidade?: string;
 }
@@ -212,6 +215,7 @@ export interface AutoatendimentoDisponibilidadeResponse {
   bufferHigienizacao?: number;
   duracaoTotalSlot?: number;
   valorTotal?: number;
+  pessoas?: number;
   slots: AutoatendimentoSlot[];
 }
 
@@ -238,9 +242,14 @@ export interface AutoatendimentoReservaSession {
   data: string;
   horario: string;
   terapeutaId: string;
-  salaId: string;
+  terapeutaIds?: string[];
+  // Sem sala (null e nome vazio) quando o serviço não usa
+  salaId: string | null;
   terapeutaNome: string;
   salaNome: string;
+  pessoas?: number;
+  // Quantos nomes de acompanhantes a identificação pede (0 = nenhum)
+  acompanhantesPedidos?: number;
   servicoNome: string;
   duracao: number;
   bufferHigienizacao?: number;
@@ -276,6 +285,9 @@ export interface Voucher {
   statusPagamento: string;
   politicaCancelamento: string;
   orientacoesCheckIn: string[];
+  pessoas?: number;
+  acompanhantes?: string[];
+  fichaPendente?: boolean;
 }
 
 

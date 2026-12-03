@@ -12,7 +12,7 @@ import {
   agendamentosDoDia,
   blocosDoIntervalo,
   chaveTravaProfissional,
-  chaveTravaSala,
+  vagasLivresSala,
   erroElegibilidade,
   habilidadeBarra,
   existeTrava,
@@ -30,8 +30,13 @@ import {
   escolherProfissionalESala,
   lerClienteTotem,
   aplicarFichaDoTotem,
+  clienteDoDocumento,
+  documentoValido,
+  lerAcompanhantes,
   lerIdsServicos,
+  lerPessoas,
   liberarReserva,
+  regrasDaReserva,
   resumoServicos,
   travarHorario,
   validarConfigAutoatendimento,
@@ -56,7 +61,7 @@ import {
   partesNoFuso,
   validarHorarioAgendamento,
 } from '../../shared/agenda';
-import { normalizarTelefone, semSufixoDoTotem } from '../../shared/validadores';
+import { apenasDigitos, normalizarTelefone, semSufixoDoTotem } from '../../shared/validadores';
 import { ESCOPOS } from '../../shared/escopos';
 import { formularioPublico } from '../../shared/formularioAnamnese';
 import { listarCampos } from '../services/formularioService';
@@ -69,6 +74,9 @@ const MAX_RESERVAS_POR_IP = ambiente.totemMaxReservasPorIp;
 // Requisições por minuto por IP nas rotas públicas do totem
 const MAX_REQUISICOES_POR_MINUTO = ambiente.totemMaxRequisicoesPorMinuto;
 const JANELA_RESERVAS_SEGUNDOS = 10 * 60;
+// Consultas de "já tenho cadastro?" por IP na janela de reservas: o bastante para errar a digitação algumas vezes,
+// pouco para varrer telefones ou CPFs
+const MAX_IDENTIFICACOES_POR_IP = 10;
 const MAX_RESERVAS_POR_IP_DIA = ambiente.totemMaxReservasPorIpDia;
 // Uma reserva do totem não ocupa mais que isto (até 10 serviços somados travariam um profissional o dia todo)
 const DURACAO_MAXIMA_TOTEM_MIN = 4 * 60;
@@ -113,7 +121,13 @@ type ResultadoConfirmacao = {
   agendamentoId: string;
   aguardandoPagamento: boolean;
   voucher: ReturnType<typeof communicationService.generateVoucher>;
+  // Telefone ou documento de quem confirmou: só quem repete o mesmo recebe o resultado de novo (não vai na resposta)
+  identificador?: string;
 };
+
+// O que identifica quem confirmou: o CPF/telefone da identificação rápida ou o telefone digitado
+const identificadorDe = (cliente: { documento?: unknown; telefone?: unknown } | undefined) =>
+  apenasDigitos(cliente?.documento) || normalizarTelefone(cliente?.telefone);
 
 export function createAutoatendimentoRouter(eventos: Eventos) {
   const router = Router();
@@ -193,6 +207,23 @@ export function createAutoatendimentoRouter(eventos: Eventos) {
     }
   });
 
+  /**
+   * Identificação rápida: diz só se existe um cadastro (um só) com este CPF ou telefone. Nunca devolve nome, iniciais
+   * ou contato; a reserva liga o agendamento a ele na confirmação. Limite próprio por IP contra consulta em massa.
+   */
+  router.post('/identificar', async (req, res) => {
+    try {
+      const limite = await redisService.rateLimit(`ratelimit:identificar:${ipDoCliente(req)}`, MAX_IDENTIFICACOES_POR_IP, JANELA_RESERVAS_SEGUNDOS);
+      if (!limite.allowed) {
+        return res.status(429).json({ erro: 'Muitas consultas seguidas neste dispositivo. Aguarde alguns minutos ou preencha seus dados.' });
+      }
+      if (!documentoValido(req.body?.documento)) return res.status(400).json({ erro: 'Informe um CPF ou telefone com DDD válido.' });
+      res.json({ encontrado: Boolean(await clienteDoDocumento(prisma, req.body.documento)) });
+    } catch (error) {
+      responderErro(res, error, 'Erro ao consultar o cadastro.');
+    }
+  });
+
   router.get('/salas', async (_req, res) => {
     try {
       res.json(await prisma.sala.findMany({ where: { ativa: true }, orderBy: { numero: 'asc' } }));
@@ -212,8 +243,13 @@ export function createAutoatendimentoRouter(eventos: Eventos) {
         return res.status(400).json({ erro: `Reservas pelo totem podem ser feitas com até ${HORIZONTE_RESERVA_DIAS} dias de antecedência.` });
       }
 
+      // Totem desligado: avisa já na grade, não só ao tocar em reservar
+      if (!(await getAutoatendimentoConfig()).ativo) {
+        return res.status(403).json({ erro: 'O autoatendimento está temporariamente desativado pela administração.', desativado: true });
+      }
       const servicos = await doTotem(req.query.servicoIds, req.query.servicoId);
-      const resumo = resumoServicos(servicos);
+      const regras = regrasDaReserva(servicos, lerPessoas(servicos, req.query.pessoas));
+      const resumo = resumoServicos(servicos, regras.pessoas);
       // Avisa já na escolha (não só ao reservar) que a soma dos serviços passa do limite do totem
       if (resumo.duracaoTotalSlot > DURACAO_MAXIMA_TOTEM_MIN) return res.status(400).json({ erro: MENSAGEM_DURACAO_MAXIMA });
 
@@ -226,7 +262,8 @@ export function createAutoatendimentoRouter(eventos: Eventos) {
           include: { bloqueios: { where: { data } }, habilidadesCadastradas: { where: { ativa: true }, select: { id: true } } },
           orderBy: { nome: 'asc' },
         }),
-        prisma.sala.findMany({ where: { ativa: true }, orderBy: { numero: 'asc' } }),
+        // Nenhuma busca quando o serviço não usa sala
+        regras.usaSala ? prisma.sala.findMany({ where: { ativa: true }, orderBy: { numero: 'asc' } }) : [],
         agendamentosDoDia(prisma, data),
         prisma.escalaOverride.findMany({ where: { data } }),
         prisma.agendamento.findMany({
@@ -258,6 +295,8 @@ export function createAutoatendimentoRouter(eventos: Eventos) {
         horario: string;
         disponivel: boolean;
         terapeuta?: { id: string; nome: string; especialidade: string };
+        // Um por pessoa quando o serviço pede; o primeiro é o "terapeuta"
+        terapeutas?: Array<{ id: string; nome: string }>;
         sala?: { id: string; nome: string; numero: number | null };
         motivoIndisponibilidade?: string;
       }> = [];
@@ -271,8 +310,9 @@ export function createAutoatendimentoRouter(eventos: Eventos) {
         const fim = inicio + resumo.duracaoTotalSlot;
         const blocos = blocosDoIntervalo(inicio, fim);
 
-        let terapeuta: (typeof elegiveis)[number] | null = null;
+        const livres: typeof elegiveis = [];
         for (const colab of elegiveis) {
+          if (livres.length === regras.profissionais) break;
           const bloqueado = colab.bloqueios.some((b) =>
             intervalosSobrepoem(inicio, fim, horarioParaMinutos(b.horaInicio), horarioParaMinutos(b.horaFim)));
           if (bloqueado) continue;
@@ -281,31 +321,34 @@ export function createAutoatendimentoRouter(eventos: Eventos) {
           if (await existeTrava(blocos.map((t) => chaveTravaProfissional(data, t, colab.id)))) continue;
           // Mesma regra de CLT usada na reserva: evita oferecer horário que seria recusado em seguida
           if (verificarCLTInterjornadaEmMemoria(agendamentosPorColab.get(colab.id) ?? [], instanteNoFuso(data, horario), resumo.duracaoTotalSlot)) continue;
-          terapeuta = colab;
-          break;
+          livres.push(colab);
         }
+        const terapeuta = livres.length === regras.profissionais ? livres[0] : null;
 
         let sala: (typeof salas)[number] | null = null;
-        if (terapeuta) {
+        if (terapeuta && regras.usaSala) {
           for (const s of salas) {
-            if (agendamentos.some((ag) => ag.salaId === s.id && intervalosSobrepoem(inicio, fim, ag.inicioMin, ag.fimMin))) continue;
-            if (await existeTrava(blocos.map((t) => chaveTravaSala(data, t, s.id)))) continue;
+            // Capacidade: cabe enquanto houver uma vaga por pessoa (agendados + reservas em andamento)
+            if ((await vagasLivresSala(prisma, s, instanteNoFuso(data, horario), resumo.duracaoTotalSlot, { agendados: agendamentos })) < regras.pessoas) continue;
             sala = s;
             break;
           }
         }
 
-        slots.push(terapeuta && sala
+        slots.push(terapeuta && (sala || !regras.usaSala)
           ? {
             horario,
             disponivel: true,
             terapeuta: { id: terapeuta.id, nome: terapeuta.nome, especialidade: terapeuta.especialidade },
-            sala: { id: sala.id, nome: sala.nome, numero: sala.numero },
+            terapeutas: livres.map((c) => ({ id: c.id, nome: c.nome })),
+            ...(sala ? { sala: { id: sala.id, nome: sala.nome, numero: sala.numero } } : {}),
           }
           : {
             horario,
             disponivel: false,
-            motivoIndisponibilidade: !terapeuta ? 'Sem profissional disponível no horário' : 'Todas as salas ocupadas no horário',
+            motivoIndisponibilidade: !terapeuta
+              ? (regras.profissionais > 1 ? `Sem ${regras.profissionais} profissionais livres no horário` : 'Sem profissional disponível no horário')
+              : 'Todas as salas ocupadas no horário',
           });
       }
 
@@ -322,6 +365,7 @@ export function createAutoatendimentoRouter(eventos: Eventos) {
           tempoHigienizacaoMin: resumo.bufferHigienizacao,
         },
         ...resumo,
+        pessoas: regras.pessoas,
         slots,
         ...(slots.length === 0 ? {
           // Dia fechado não é dia lotado: o cliente precisa saber que não adianta tentar outro horário
@@ -338,7 +382,7 @@ export function createAutoatendimentoRouter(eventos: Eventos) {
   // Reserva temporária: trava profissional e sala no Redis enquanto o cliente conclui o cadastro
   router.post('/reservar-slot', async (req, res) => {
     try {
-      const { data, horario, terapeutaId, salaId } = req.body ?? {};
+      const { data, horario, terapeutaId, terapeutaIds, salaId } = req.body ?? {};
       if (!dataValida(data) || !horarioValido(horario)) return res.status(400).json({ erro: 'Informe data e horário válidos.' });
       if (data > limiteDeData()) {
         return res.status(400).json({ erro: `Reservas pelo totem podem ser feitas com até ${HORIZONTE_RESERVA_DIAS} dias de antecedência.` });
@@ -356,7 +400,8 @@ export function createAutoatendimentoRouter(eventos: Eventos) {
       }
 
       const servicos = await doTotem(req.body.servicoIds, req.body.servicoId);
-      const resumo = resumoServicos(servicos);
+      const regras = regrasDaReserva(servicos, lerPessoas(servicos, req.body.pessoas));
+      const resumo = resumoServicos(servicos, regras.pessoas);
       if (resumo.duracaoTotalSlot > DURACAO_MAXIMA_TOTEM_MIN) return res.status(400).json({ erro: MENSAGEM_DURACAO_MAXIMA });
       const erroHorario = validarHorarioAgendamento(data, horario, resumo.duracaoTotalSlot, {
         agora: new Date(),
@@ -368,13 +413,13 @@ export function createAutoatendimentoRouter(eventos: Eventos) {
       const inicio = instanteNoFuso(data, horario);
       const inicioMin = horarioParaMinutos(horario);
 
-      const escolha = await escolherProfissionalESala(inicio, servicos, resumo.duracaoTotalSlot, { terapeutaId, salaId });
+      const escolha = await escolherProfissionalESala(inicio, servicos, resumo.duracaoTotalSlot, { terapeutaId, terapeutaIds, salaId }, regras);
       if ('erro' in escolha) return res.status(409).json({ erro: escolha.erro });
-      const { terapeuta, sala } = escolha;
+      const { terapeutas, sala } = escolha;
 
       const sessionToken = crypto.randomUUID();
       const ttlSegundos = Math.max(120, (config.tempoLockMinutos || 10) * 60);
-      const lockKeys = await travarHorario(data, inicioMin, resumo.duracaoTotalSlot, terapeuta.id, sala.id, sessionToken, ttlSegundos);
+      const lockKeys = await travarHorario(data, inicioMin, resumo.duracaoTotalSlot, terapeutas.map((t) => t.id), sala && { id: sala.id, capacidade: sala.capacidade, pessoas: regras.pessoas }, sessionToken, ttlSegundos);
       if (!lockKeys) {
         return res.status(409).json({ erro: 'Este horário acabou de ser selecionado por outro cliente. Por favor, escolha outro.' });
       }
@@ -400,10 +445,13 @@ export function createAutoatendimentoRouter(eventos: Eventos) {
         servicoId: servicos[0].id,
         data,
         horario,
-        terapeutaId: terapeuta.id,
-        salaId: sala.id,
-        terapeutaNome: terapeuta.nome,
-        salaNome: sala.nome,
+        terapeutaId: terapeutas[0].id,
+        terapeutaIds: terapeutas.map((t) => t.id),
+        salaId: sala?.id ?? null,
+        terapeutaNome: terapeutas.map((t) => t.nome).join(', '),
+        salaNome: sala?.nome ?? '',
+        pessoas: regras.pessoas,
+        acompanhantesPedidos: regras.pessoas > 1 && servicos.some((s) => s.pedirDadosAcompanhantes) ? regras.pessoas - 1 : 0,
         duracao: resumo.duracaoTotalProdutos,
         bufferHigienizacao: resumo.bufferHigienizacao,
         duracaoTotalSlot: resumo.duracaoTotalSlot,
@@ -473,13 +521,16 @@ export function createAutoatendimentoRouter(eventos: Eventos) {
     const chaveConfirmacao = `confirmacao:${sessionToken}`;
 
     try {
-      // Repetição da mesma confirmação devolve o mesmo resultado, mas só para quem informa o mesmo telefone
+      // Repetição da mesma confirmação devolve o mesmo resultado, mas só para quem informa o mesmo telefone/documento
       const anterior = await redisService.getSession<ResultadoConfirmacao>(chaveResultado);
       if (anterior) {
-        if (normalizarTelefone(req.body.cliente?.telefone) !== anterior.voucher?.clienteTelefone) {
+        // Resultado gravado antes desta versão não tem identificador: vale o telefone do voucher
+        const esperado = anterior.identificador ?? anterior.voucher?.clienteTelefone;
+        if (!esperado || identificadorDe(req.body.cliente) !== esperado) {
           return res.status(409).json({ erro: 'Esta reserva já foi confirmada.' });
         }
-        return res.status(201).json(anterior);
+        const { identificador: _id, ...publico } = anterior;
+        return res.status(201).json(publico);
       }
 
       const cliente = await aplicarFichaDoTotem(lerClienteTotem(req.body.cliente), req.body.cliente?.respostas);
@@ -500,11 +551,13 @@ export function createAutoatendimentoRouter(eventos: Eventos) {
           });
         }
 
+        const cpfTitular = cliente.cpf ?? (cliente.documento?.length === 11 ? cliente.documento : null);
+        const acompanhantes = lerAcompanhantes(req.body.cliente?.acompanhantes, sessao.acompanhantesPedidos ?? 0, cpfTitular);
         // Sem valor a cobrar (serviço gratuito ou sinal de 0%) não há pagamento online a esperar
         const cobranca = calcularCobranca(sessao, tipoPagamento);
         let agendamento;
         try {
-          agendamento = await criarAgendamentoTotem(sessao, cliente, { sessionToken, cobranca, metodoPagamento });
+          agendamento = await criarAgendamentoTotem(sessao, cliente, { sessionToken, cobranca, metodoPagamento, acompanhantes });
         } catch (error) {
           // Reserva já virou agendamento (o resultado guardado no Redis se perdeu): não cria outro
           if ((error as { code?: string })?.code === 'P2002') throw new HttpError(409, 'Esta reserva já foi confirmada.');
@@ -513,8 +566,9 @@ export function createAutoatendimentoRouter(eventos: Eventos) {
 
         const voucher = communicationService.generateVoucher({
           id: agendamento.id,
+          // Identificação rápida: o voucher da tela não mostra nada do cadastro (quem digitou pode não ser o dono)
           clienteNome: cliente.nome,
-          clienteTelefone: cliente.telefone,
+          clienteTelefone: cliente.documento ? '' : cliente.telefone,
           terapiaNome: sessao.servicoNome,
           duracaoMin: sessao.duracao,
           data: sessao.data,
@@ -526,15 +580,28 @@ export function createAutoatendimentoRouter(eventos: Eventos) {
           statusPagamento: cobranca.rotuloVoucher,
           orientacoesCheckIn: sessao.instrucoesCheckin ? [sessao.instrucoesCheckin] : undefined,
           politicaCancelamento: politicaCancelamento(await getAutoatendimentoConfig()),
+          pessoas: sessao.pessoas,
+          // Só o nome que a pessoa digitou (o CPF não volta para a tela)
+          acompanhantes: acompanhantes.map((a) => a.nome),
+          // Ficha obrigatória: avisa quando alguém desta reserva não respondeu as perguntas no totem. Não consulta fichas
+          // antigas de propósito: a resposta diria a quem digitou um telefone ou CPF se aquela pessoa já tem ficha aqui
+          fichaPendente: (await getEmpresaConfig()).exigirAnamnese && (!cliente.ficha?.itens.length || acompanhantes.length > 0),
         });
         const resposta = { sucesso: true, agendamentoId: agendamento.id, aguardandoPagamento: cobranca.comPagamentoOnline, voucher };
+        // A confirmação por WhatsApp vai para o contato do cadastro, com o nome dele (fora da tela)
+        const doCadastro = cliente.documento
+          ? await prisma.cliente.findUnique({ where: { id: agendamento.clienteId }, select: { nome: true, telefone: true } })
+          : null;
+        const voucherEnvio = doCadastro
+          ? { ...voucher, clienteNome: semSufixoDoTotem(doCadastro.nome), clienteTelefone: doCadastro.telefone ?? '' }
+          : voucher;
 
         // O agendamento já existe: daqui em diante, falhas (ex.: Redis fora) não podem esconder o voucher do cliente
         try {
           await liberarReserva(sessionToken, sessao);
-          await redisService.setSession(chaveResultado, resposta, TTL_RESULTADO_SEGUNDOS);
-          // Sem esperar: um provedor lento não pode atrasar o voucher na tela do totem
-          communicationService.enviarConfirmacao(voucher).catch((erro: unknown) => {
+          await redisService.setSession(chaveResultado, { ...resposta, identificador: identificadorDe(req.body.cliente) }, TTL_RESULTADO_SEGUNDOS);
+          // Sem esperar: um provedor lento não pode atrasar o voucher na tela do totem. Sem telefone no cadastro, nada é enviado
+          if (voucherEnvio.clienteTelefone) communicationService.enviarConfirmacao(voucherEnvio).catch((erro: unknown) => {
             console.error('[WHATSAPP] Falha ao enviar a confirmação:', erro instanceof Error ? erro.message : 'erro desconhecido');
           });
         } catch (error) {
@@ -631,6 +698,11 @@ export function createAutoatendimentoRouter(eventos: Eventos) {
         data: { statusPagamento: novoStatus },
       });
       if (atualizado.count > 0) {
+        // Reserva com um profissional por pessoa: os agendamentos ligados ficam com o mesmo pagamento
+        await prisma.agendamento.updateMany({
+          where: { reservaPrincipalId: agendamentoId, statusPagamento: { in: ['aguardando_pagamento', 'sinal_pago'] } },
+          data: { statusPagamento: novoStatus },
+        });
         eventos.notificarMudanca(ESCOPOS.reservaTotem);
         return res.json({ received: true, atualizado: true });
       }
@@ -648,6 +720,7 @@ export function createAutoatendimentoRouter(eventos: Eventos) {
         data: { statusPagamento: 'pago_apos_expirar' },
       });
       if (tardio.count > 0) {
+        await prisma.agendamento.updateMany({ where: { reservaPrincipalId: agendamentoId }, data: { statusPagamento: 'pago_apos_expirar' } });
         console.warn(`[PAGAMENTO] Pagamento recebido para reserva expirada ou cancelada (agendamento ${agendamentoId}). Requer devolução ou remarcação.`);
         eventos.notificarMudanca(ESCOPOS.reservaTotem);
         eventos.avisarEquipe('pagamento_apos_expirar', { agendamentoId });
@@ -679,7 +752,7 @@ export function createAutoatendimentoRouter(eventos: Eventos) {
         data,
         horario,
         terapeutaNome: ag.colaborador.nome,
-        salaNome: ag.sala?.nome || 'A definir na recepção',
+        salaNome: ag.sala?.nome || '',
         valorTotal: valoresGravados(ag).valor,
         valorSinal: ag.valorSinal || 0,
         statusPagamento: ag.statusPagamento || 'pendente',

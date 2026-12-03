@@ -20,7 +20,13 @@ export interface VoucherData {
   data: string; // YYYY-MM-DD
   horario: string; // HH:mm
   terapeutaNome: string;
+  // Vazio quando o serviço não usa sala
   salaNome: string;
+  // Reserva para mais de uma pessoa: quantas e o nome de quem vem junto
+  pessoas: number;
+  acompanhantes: string[];
+  // Empresa exige ficha e alguém da reserva não a preencheu no totem: o voucher pede para chegar antes
+  fichaPendente: boolean;
   valorTotal: number;
   valorSinal: number;
   statusPagamento: string;
@@ -44,6 +50,9 @@ class CommunicationService {
     statusPagamento: string;
     politicaCancelamento?: string;
     orientacoesCheckIn?: string[];
+    pessoas?: number;
+    acompanhantes?: string[];
+    fichaPendente?: boolean;
   }): VoucherData {
     const codigoConfirmacao = codigoReserva(data.id);
 
@@ -61,6 +70,9 @@ class CommunicationService {
       valorTotal: data.valorTotal,
       valorSinal: data.valorSinal,
       statusPagamento: data.statusPagamento,
+      pessoas: data.pessoas ?? 1,
+      acompanhantes: data.acompanhantes ?? [],
+      fichaPendente: data.fichaPendente ?? false,
       politicaCancelamento: data.politicaCancelamento || 'Cancelamento gratuito até 4 horas antes do horário agendado. Tolerância de atraso de 10 minutos.',
       orientacoesCheckIn: data.orientacoesCheckIn || [
         'Chegue com 15 minutos de antecedência na recepção.',

@@ -554,8 +554,8 @@ export function SupervisorServicosTab({
                 <label className={CAIXA}>
                   <input type="checkbox" className="mt-0.5 h-4 w-4 accent-primary" checked={opcoes.pedirDadosAcompanhantes} onChange={(e) => mudar({ pedirDadosAcompanhantes: e.target.checked })} />
                   <span>
-                    Pedir nome e contato dos acompanhantes
-                    <span className="block text-xs text-on-surface-variant">Desmarcado, só quem reserva se identifica.</span>
+                    Pedir nome e CPF dos acompanhantes
+                    <span className="block text-xs text-on-surface-variant">Cada acompanhante ganha (ou é ligado a) um cadastro. Desmarcado, só quem reserva se identifica.</span>
                   </span>
                 </label>
               </div>

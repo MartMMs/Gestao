@@ -38,6 +38,8 @@ export function AutoatendimentoView({ onExitToPortal }: AutoatendimentoViewProps
   // Estados do funil
   const [selectedServices, setSelectedServices] = useState<Service[]>([]);
   const [selectedService, setSelectedService] = useState<Service | null>(null);
+  // Serviço de casal/grupo: quantas pessoas vêm (1 nos demais)
+  const [pessoas, setPessoas] = useState(1);
   const [reservation, setReservation] = useState<AutoatendimentoReservaSession | null>(null);
   const [clientData, setClientData] = useState<DadosClienteTotem | null>(null);
   const [voucher, setVoucher] = useState<Voucher | null>(null);
@@ -134,11 +136,16 @@ export function AutoatendimentoView({ onExitToPortal }: AutoatendimentoViewProps
   }, []);
 
   // Alterna itens no carrinho de produtos / serviços
+  // Serviço para mais de uma pessoa vai sozinho no carrinho (o servidor recusa misturar): escolher um troca o carrinho
   const handleToggleService = (service: Service) => {
     setSelectedServices((prev) => {
       const exists = prev.some((s) => s.id === service.id);
-      const updated = exists ? prev.filter((s) => s.id !== service.id) : [...prev, service];
+      const ehGrupo = (s: Service) => (s.maxPessoas ?? 1) > 1;
+      const updated = exists
+        ? prev.filter((s) => s.id !== service.id)
+        : ehGrupo(service) || prev.some(ehGrupo) ? [service] : [...prev, service];
       setSelectedService(updated[0] || null);
+      setPessoas(updated.find(ehGrupo)?.minPessoas ?? 1);
       return updated;
     });
   };
@@ -146,6 +153,7 @@ export function AutoatendimentoView({ onExitToPortal }: AutoatendimentoViewProps
   const handleSelectSingleService = (service: Service) => {
     setSelectedServices([service]);
     setSelectedService(service);
+    setPessoas(service.minPessoas ?? 1);
   };
 
   // Transições de etapa
@@ -189,6 +197,7 @@ export function AutoatendimentoView({ onExitToPortal }: AutoatendimentoViewProps
     setVoucher(null);
     setSelectedServices([]);
     setSelectedService(null);
+    setPessoas(1);
     setShowExpiredModal(false);
     setCurrentStep(1);
   };
@@ -399,6 +408,8 @@ export function AutoatendimentoView({ onExitToPortal }: AutoatendimentoViewProps
                   onContinue={handleSelectServiceAndContinue}
                   empresa={empresa}
                   percentualSinal={cobraOnline ? config?.percentualSinal ?? null : null}
+                  pessoas={pessoas}
+                  onChangePessoas={setPessoas}
                 />
               </motion.div>
             )}
@@ -414,6 +425,8 @@ export function AutoatendimentoView({ onExitToPortal }: AutoatendimentoViewProps
                 <StepSchedule
                   services={selectedServices.length > 0 ? selectedServices : (selectedService ? [selectedService] : [])}
                   service={selectedService || selectedServices[0]}
+                  pessoas={pessoas}
+                  tempoLockMinutos={config?.tempoLockMinutos ?? 10}
                   onSlotReserved={handleSlotReserved}
                   onBack={handleStepBackFromSchedule}
                 />
@@ -489,7 +502,7 @@ export function AutoatendimentoView({ onExitToPortal }: AutoatendimentoViewProps
               Tempo de Reserva Expirado
             </h3>
             <p className="text-xs text-on-surface-variant font-body leading-relaxed">
-              Para garantir que todos tenham acesso justo aos horários, a reserva temporária de {reservation?.tempoLockMinutos ?? config?.tempoLockMinutos ?? 10} minutos expirou e a cabine foi liberada.
+              Para garantir que todos tenham acesso justo aos horários, a reserva temporária de {reservation?.tempoLockMinutos ?? config?.tempoLockMinutos ?? 10} minutos expirou e o horário foi liberado.
             </p>
             <button
               type="button"

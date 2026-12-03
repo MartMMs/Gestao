@@ -2,6 +2,7 @@ import React from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { Service, ConfiguracaoEmpresa } from '../../../types';
 import { formatarReais } from '../../../utils/formatters';
+import { duracaoServico, duracaoTotal as somarDuracoes } from '@shared/agenda';
 
 interface StepCatalogProps {
   services: Service[];
@@ -11,6 +12,9 @@ interface StepCatalogProps {
   empresa?: ConfiguracaoEmpresa | null;
   /** Percentual do sinal cobrado online; null quando não há cobrança online (pagamento na recepção) */
   percentualSinal?: number | null;
+  // Serviço de casal/grupo no carrinho: quantas pessoas
+  pessoas?: number;
+  onChangePessoas?: (pessoas: number) => void;
   // Compatibilidade regressiva
   selectedService?: Service | null;
   onSelectService?: (service: Service) => void;
@@ -23,6 +27,8 @@ export function StepCatalog({
   onContinue,
   empresa,
   percentualSinal = null,
+  pessoas = 1,
+  onChangePessoas,
   selectedService = null,
   onSelectService,
 }: StepCatalogProps) {
@@ -73,17 +79,11 @@ export function StepCatalog({
     }
   };
 
-  const duracaoTotal = React.useMemo(() => {
-    return activeSelectedList.reduce((sum, s) => sum + (s.duracao || 60), 0);
-  }, [activeSelectedList]);
-
-  const valorTotal = React.useMemo(() => {
-    return activeSelectedList.reduce((sum, s) => sum + s.preco, 0);
-  }, [activeSelectedList]);
-
-  const valorSinalTotal = React.useMemo(() => {
-    return percentualSinal ? Math.round(valorTotal * (percentualSinal / 100) * 100) / 100 : 0;
-  }, [valorTotal]);
+  // Mesma soma do servidor: atendimento + preparo/higienização de cada serviço
+  const duracaoTotal = activeSelectedList.length > 0 ? somarDuracoes(activeSelectedList) : 0;
+  const grupo = activeSelectedList.find((s) => (s.maxPessoas ?? 1) > 1);
+  const valorTotal = Math.round(activeSelectedList.reduce((sum, s) => sum + s.preco, 0) * (grupo?.precoPorPessoa ? pessoas : 1) * 100) / 100;
+  const valorSinalTotal = percentualSinal ? Math.round(valorTotal * (percentualSinal / 100) * 100) / 100 : 0;
 
   return (
     <div className="space-y-6">
@@ -196,6 +196,13 @@ export function StepCatalog({
                 </div>
 
                 <h3 className="font-bold text-base sm:text-lg text-on-surface mb-1">{service.nome}</h3>
+                {(service.maxPessoas ?? 1) > 1 && (
+                  <p className="text-xs font-bold text-primary mb-1 flex items-center gap-1">
+                    <span className="material-symbols-outlined text-[15px]" aria-hidden="true">group</span>
+                    {service.minPessoas === service.maxPessoas ? `Para ${service.maxPessoas} pessoas` : `De ${service.minPessoas} a ${service.maxPessoas} pessoas`}
+                    {service.precoPorPessoa ? ' · preço por pessoa' : ''}
+                  </p>
+                )}
                 <p className="text-xs text-on-surface-variant font-body line-clamp-2 mb-3 leading-relaxed">
                   {service.descricao ||
                     'Experiência exclusiva com profissionais qualificados e atendimento de excelência.'}
@@ -207,7 +214,7 @@ export function StepCatalog({
                   <div className="w-6 h-6 rounded-md bg-primary/10 flex items-center justify-center text-primary shrink-0">
                     <span className="material-symbols-outlined text-[15px]">schedule</span>
                   </div>
-                  <span className="font-semibold">{service.duracao || 60} min</span>
+                  <span className="font-semibold">{duracaoServico(service)} min</span>
                 </div>
 
                 <span
@@ -247,6 +254,18 @@ export function StepCatalog({
               </span>
             </div>
 
+            {grupo && onChangePessoas && grupo.minPessoas !== grupo.maxPessoas && (
+              <div className="flex items-center gap-3 text-xs">
+                <span className="font-bold text-on-surface">Quantas pessoas?</span>
+                <button type="button" onClick={() => onChangePessoas(pessoas - 1)} disabled={pessoas <= (grupo.minPessoas ?? 1)} aria-label="Menos uma pessoa" className="w-11 h-11 rounded-full border border-primary/30 text-primary disabled:opacity-40 flex items-center justify-center">
+                  <span className="material-symbols-outlined text-[18px]" aria-hidden="true">remove</span>
+                </button>
+                <span className="text-base font-bold text-primary w-6 text-center" aria-live="polite">{pessoas}</span>
+                <button type="button" onClick={() => onChangePessoas(pessoas + 1)} disabled={pessoas >= (grupo.maxPessoas ?? 1)} aria-label="Mais uma pessoa" className="w-11 h-11 rounded-full border border-primary/30 text-primary disabled:opacity-40 flex items-center justify-center">
+                  <span className="material-symbols-outlined text-[18px]" aria-hidden="true">add</span>
+                </button>
+              </div>
+            )}
             <div className="flex flex-wrap gap-2">
               {activeSelectedList.map((item) => (
                 <div
@@ -254,7 +273,7 @@ export function StepCatalog({
                   className="inline-flex items-center gap-1.5 bg-primary/10 text-primary border border-primary/20 px-2.5 py-1 rounded-xl text-xs font-medium"
                 >
                   <span>{item.nome}</span>
-                  <span className="text-xs">({item.duracao || 60}m · {formatarReais(item.preco)})</span>
+                  <span className="text-xs">({duracaoServico(item)}m · {formatarReais(item.preco)})</span>
                   {onToggleService && (
                     <button
                       type="button"
@@ -282,7 +301,7 @@ export function StepCatalog({
           {activeSelectedList.length > 0 ? (
             <span className="font-medium">
               Total: <strong className="text-primary text-sm font-bold">{formatarReais(valorTotal)}</strong> (
-              {percentualSinal ? `Sinal de ${formatarReais(valorSinalTotal)}` : 'Pagamento na recepção'} · {duracaoTotal} min contínuos na agenda)
+              {grupo ? `${pessoas} ${pessoas === 1 ? 'pessoa' : 'pessoas'} · ` : ''}{percentualSinal ? `Sinal de ${formatarReais(valorSinalTotal)}` : 'Pagamento na recepção'} · {duracaoTotal} min na agenda)
             </span>
           ) : (
             <span>Selecione um ou mais produtos ou serviços acima para prosseguir para a escolha do horário.</span>

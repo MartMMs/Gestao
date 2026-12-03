@@ -146,7 +146,7 @@ export function StepCheckout({
             <div>
               <h3 className="text-sm sm:text-base font-bold text-emerald-700">Pagamento Presencial na Recepção</h3>
               <p className="text-xs text-on-surface-variant leading-relaxed">
-                Não é necessário pagar online agora. Ao confirmar, seu horário e terapeuta ficam 100% garantidos!
+                Não é necessário pagar online agora. Ao confirmar, seu horário fica garantido.
               </p>
             </div>
           </div>
@@ -160,17 +160,19 @@ export function StepCheckout({
               <span className="text-on-surface-variant uppercase text-xs font-bold block">Data & Horário</span>
               <span className="font-bold text-primary text-sm">{dataHumana(reservation.data)} às {reservation.horario}</span>
             </div>
-            <div>
-              <span className="text-on-surface-variant uppercase text-xs font-bold block">Espaço / Sala</span>
-              <span className="font-bold text-on-surface">{reservation.salaNome}</span>
-            </div>
+            {reservation.salaNome && (
+              <div>
+                <span className="text-on-surface-variant uppercase text-xs font-bold block">Espaço / Sala</span>
+                <span className="font-bold text-on-surface">{reservation.salaNome}</span>
+              </div>
+            )}
             <div>
               <span className="text-on-surface-variant uppercase text-xs font-bold block">Profissional Responsável</span>
               <span className="font-bold text-on-surface">{reservation.terapeutaNome}</span>
             </div>
             <div>
               <span className="text-on-surface-variant uppercase text-xs font-bold block">Cliente</span>
-              <span className="font-bold text-on-surface">{clientData.nome} ({clientData.telefone})</span>
+              <span className="font-bold text-on-surface">{clientData.documento ? 'Cadastro já existente' : `${clientData.nome} (${clientData.telefone})`}</span>
             </div>
             <div>
               <span className="text-on-surface-variant uppercase text-xs font-bold block">Valor Total a Pagar na Recepção</span>
@@ -277,7 +279,7 @@ export function StepCheckout({
                 {formatarReais(reservation.valorSinal)}
               </p>
               <p className="text-xs text-on-surface-variant">
-                Garante a sala e o profissional agora. O restante de {formatarReais(valorRestante)} é pago na recepção.
+                Garante o seu horário agora. O restante de {formatarReais(valorRestante)} é pago na recepção.
               </p>
             </div>
 
@@ -514,7 +516,7 @@ export function StepCheckout({
           className="disabled:opacity-50 disabled:cursor-not-allowed px-5 py-2.5 rounded-xl border border-outline-variant/30 text-xs font-bold uppercase tracking-wider text-on-surface-variant hover:text-primary transition-colors flex items-center gap-1.5"
         >
           <span className="material-symbols-outlined text-[16px]">arrow_back</span>
-          <span>Voltar para Ficha de Saúde</span>
+          <span>Voltar para seus dados</span>
         </button>
       </div>
     </div>

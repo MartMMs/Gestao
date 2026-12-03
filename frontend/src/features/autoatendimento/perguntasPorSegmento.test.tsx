@@ -12,7 +12,7 @@ const { CamposDinamicos } = await import('../../components/CamposDinamicos');
 const { presetDoSegmento, paraPublico } = await import('@shared/formularioAnamnese');
 
 const totem = (segmento?: string) => renderToStaticMarkup(
-  <StepIdentification reservation={{} as never} segmento={segmento} nomeEmpresa="Empresa X" onSubmit={() => {}} onBack={() => {}} />);
+  <StepIdentification reservation={{} as never} segmento={segmento} nomeEmpresa="Empresa X" faseInicial="novo" onSubmit={() => {}} onBack={() => {}} />);
 
 // O totem agora mostra o formulário configurável. Na primeira vez ele nasce do modelo do segmento
 // (shared/formularioAnamnese.ts), que repete as perguntas que o totem sempre fez

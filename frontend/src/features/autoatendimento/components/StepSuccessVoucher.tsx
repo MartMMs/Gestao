@@ -22,7 +22,7 @@ export const antecedenciaCheckinMin = (orientacoes?: string[]): number => {
 // Só promete o WhatsApp quando a API tem provedor configurado (senão a mensagem nunca chegaria)
 export const mensagemDoVoucher = (empresa: Pick<ConfiguracaoEmpresa, 'whatsappAtivo'> | null | undefined, telefone: string) =>
   empresa?.whatsappAtivo
-    ? `Enviamos uma cópia do seu voucher e orientações de check-in para o seu WhatsApp (${formatPhone(telefone)}).`
+    ? `Enviamos uma cópia do seu voucher e orientações de check-in para o seu WhatsApp${telefone ? ` (${formatPhone(telefone)})` : ' do cadastro'}.`
     : 'Apresente este voucher na recepção.';
 
 export function StepSuccessVoucher({ voucher, onReset, empresa }: StepSuccessVoucherProps) {
@@ -40,7 +40,7 @@ export function StepSuccessVoucher({ voucher, onReset, empresa }: StepSuccessVou
       `Código: ${voucher.codigoConfirmacao}\n` +
       `Serviço: ${voucher.terapiaNome} (${voucher.duracaoMin} min)\n` +
       `Data: ${dataHumana(voucher.data)} às ${voucher.horario}\n` +
-      `Espaço: ${voucher.salaNome}\n` +
+      (voucher.salaNome ? `Espaço: ${voucher.salaNome}\n` : '') +
       `Profissional: ${voucher.terapeutaNome}\n\n` +
       `Recomendação: Chegar com ${antecedenciaMin} minutos de antecedência na recepção.`
     );
@@ -104,8 +104,9 @@ export function StepSuccessVoucher({ voucher, onReset, empresa }: StepSuccessVou
             <span className="text-xs uppercase font-bold tracking-wider text-on-surface-variant block mb-1">
               Hóspede / Cliente
             </span>
-            <p className="font-bold text-sm text-on-surface">{voucher.clienteNome}</p>
-            <p className="text-xs text-on-surface-variant">{telefoneFormatado}</p>
+            {/* Identificação rápida: nada do cadastro aparece na tela */}
+            <p className="font-bold text-sm text-on-surface">{voucher.clienteNome || 'Cadastro já existente'}</p>
+            {voucher.clienteTelefone && <p className="text-xs text-on-surface-variant">{telefoneFormatado}</p>}
           </div>
 
           <div className="p-3.5 rounded-xl bg-surface-container-low border border-outline-variant/15">
@@ -130,12 +131,29 @@ export function StepSuccessVoucher({ voucher, onReset, empresa }: StepSuccessVou
             <span className="text-xs uppercase font-bold tracking-wider text-on-surface-variant block mb-1">
               Espaço & Profissional
             </span>
-            <p className="font-bold text-sm text-on-surface">{voucher.salaNome}</p>
+            {voucher.salaNome && <p className="font-bold text-sm text-on-surface">{voucher.salaNome}</p>}
             <p className="text-xs text-on-surface-variant">Profissional: {voucher.terapeutaNome}</p>
           </div>
+
+          {(voucher.acompanhantes?.length ?? 0) > 0 && (
+            <div className="p-3.5 rounded-xl bg-surface-container-low border border-outline-variant/15">
+              <span className="text-xs uppercase font-bold tracking-wider text-on-surface-variant block mb-1">
+                Acompanhantes ({voucher.pessoas} pessoas no total)
+              </span>
+              <p className="text-sm text-on-surface">{voucher.acompanhantes!.join(', ')}</p>
+            </div>
+          )}
         </div>
 
         {/* Status de Pagamento */}
+        {/* Só quando a empresa exige a ficha e alguém da reserva não a respondeu aqui (o servidor decide) */}
+        {voucher.fichaPendente && (
+          <div role="note" className="p-4 rounded-2xl bg-amber-500/10 border border-amber-500/30 text-sm text-on-surface flex items-start gap-2">
+            <span className="material-symbols-outlined text-amber-700 text-[20px]" aria-hidden="true">assignment</span>
+            <span>Chegue 10 minutos antes para concluir {voucher.acompanhantes?.length ? 'as fichas' : 'sua ficha'} na recepção.</span>
+          </div>
+        )}
+
         <div className="p-4 rounded-2xl bg-emerald-500/10 border border-emerald-500/25 flex items-center justify-between">
           <div>
             <span className="text-xs uppercase font-bold tracking-widest text-emerald-700 block">

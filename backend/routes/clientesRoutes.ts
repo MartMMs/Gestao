@@ -296,7 +296,8 @@ export function createClientesRouter(notificar: Notificar) {
         });
         if (marcados.length > 0) return { tipo: 'com_marcados' as const, marcados };
 
-        const historico = await tx.agendamento.count({ where: { clienteId: id } });
+        // Quem só veio como acompanhante também tem histórico: o cadastro é anonimizado, não apagado
+        const historico = await tx.agendamento.count({ where: { OR: [{ clienteId: id }, { acompanhantes: { some: { id } } }] } });
         if (historico === 0) {
           await tx.cliente.delete({ where: { id } });
           return { tipo: 'excluido' as const };
