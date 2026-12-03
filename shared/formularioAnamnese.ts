@@ -156,7 +156,7 @@ export const validarCampos = (entrada: unknown): { campos: CampoEditado[]; erro?
   if (!Array.isArray(entrada)) return { campos: [], erro: 'Envie a lista de campos do formulário.' };
   if (entrada.length > MAX_CAMPOS) return { campos: [], erro: `O formulário aceita no máximo ${MAX_CAMPOS} campos.` };
   const campos: CampoEditado[] = [];
-  const chaves = new Set<string>();
+  const chaves = new Map<string, { rotulo: string; ativa: boolean }>();
   for (const [indice, bruto] of entrada.entries()) {
     const c = (bruto && typeof bruto === 'object' ? bruto : {}) as Record<string, unknown>;
     const rotulo = limpo(c.rotulo, LIMITE_ROTULO);
@@ -173,8 +173,15 @@ export const validarCampos = (entrada: unknown): { campos: CampoEditado[]; erro?
     const validas = tipo === 'sim_nao' ? OPCOES_SIM_NAO : opcoes;
     const respostasAlerta = tipo === 'texto_livre' ? [] : (Array.isArray(c.respostasAlerta) ? c.respostasAlerta : []).filter((r): r is string => typeof r === 'string' && validas.includes(r));
     const chave = slugDe(typeof c.chave === 'string' && c.chave ? c.chave : rotulo) || `campo_${indice + 1}`;
-    if (chaves.has(chave)) return { campos: [], erro: `Há dois campos com a mesma chave ("${chave}"). Mude o rótulo de um deles.` };
-    chaves.add(chave);
+    const outro = chaves.get(chave);
+    if (outro) {
+      // Quase sempre é uma pergunta arquivada com o mesmo texto: dizer onde ela está, em vez de repetir o nome duas vezes
+      const arquivada = !outro.ativa || c.ativa === false;
+      return { campos: [], erro: arquivada
+        ? `Já existe a pergunta "${outro.rotulo}" em "Perguntas arquivadas". Reative-a ou mude o texto da nova.`
+        : `As perguntas "${outro.rotulo}" e "${rotulo}" ficaram com o mesmo identificador. Mude o texto de uma delas.` };
+    }
+    chaves.set(chave, { rotulo, ativa: c.ativa !== false });
     campos.push({
       id: typeof c.id === 'string' && c.id ? c.id : null, chave, rotulo, ajuda: limpo(c.ajuda, LIMITE_AJUDA) || null, tipo, opcoes, canal,
       obrigatorio: c.obrigatorio === true, dadoSensivel: c.dadoSensivel !== false, respostasAlerta, ordem: indice, ativa: c.ativa !== false,
@@ -265,7 +272,8 @@ export const editarOpcoes = <T extends CampoDoEditor>(campo: T, novas: string[])
     if (!campo.respostasAlerta.includes(antiga)) return [];
     if (novas.includes(antiga)) return [antiga];
     // Mesmo tamanho = renomeou a opção desta posição; outro tamanho = removeu (a marcação sai)
-    return novas.length === campo.opcoes.length && novas[i]?.trim() ? [novas[i]] : [];
+    // Renomear para o nome de outra opção não leva a marcação para a repetida (o editor ainda vai recusar a duplicata)
+    return novas.length === campo.opcoes.length && novas[i]?.trim() && novas.filter((n) => n === novas[i]).length === 1 ? [novas[i]] : [];
   });
   return { ...campo, opcoes: novas, respostasAlerta: [...new Set(respostasAlerta)] };
 };
@@ -287,15 +295,34 @@ export const errosDoCampo = (campo: CampoDoEditor): string[] => {
  * Ficha enviada junto com um cadastro ou agendamento: a recepção grava às cegas só as perguntas do totem/ambos
  * (canal 'recepcao'); o resto da equipe grava as da equipe. Sem resposta, null (não cria ficha vazia).
  */
+export const MENSAGEM_PERGUNTAS_MUDARAM = 'As perguntas da ficha mudaram enquanto ela era preenchida. Abra a ficha e responda de novo.';
+
 export const fichaDoAto = (campos: CampoFormulario[], respostas: unknown, papel: string | undefined):
   | null | { ok: false; erro: string } | { ok: true; itens: ItemFicha[]; canal: 'recepcao' | 'profissional' } => {
   if (!respostas || typeof respostas !== 'object' || Object.keys(respostas).length === 0) return null;
   const recepcao = papel === 'receptionist';
   const { itens, erro } = lerRespostas(campos, respostas, recepcao ? 'totem' : 'profissional');
   if (erro) return { ok: false, erro };
-  if (itens.length === 0) return null;
+  if (itens.length === 0) {
+    // Veio resposta, mas de pergunta arquivada ou de outro canal: avisar, em vez de seguir como se a ficha fosse salva
+    const algumaResposta = Object.values(respostas as Record<string, ValorResposta>).some((v) => !valorVazio(v));
+    return algumaResposta ? { ok: false, erro: MENSAGEM_PERGUNTAS_MUDARAM } : null;
+  }
   return { ok: true, itens, canal: recepcao ? 'recepcao' : 'profissional' };
 };
 
 /** Formulário já inicializado sem nenhuma pergunta ativa: só então a ficha obrigatória é dispensada (tela e API). */
 export const formularioVazio = (campos: Pick<CampoFormulario, 'ativa'>[], versao: number) => versao > 0 && !campos.some((c) => c.ativa);
+
+/**
+ * Alertas em vigor de um cliente, das fichas mais novas para as mais antigas: só a ficha da equipe ("profissional",
+ * que vê o histórico) substitui os anteriores; as gravadas às cegas (recepção, totem) somam e nunca apagam alerta.
+ */
+export const alertasVigentes = (fichasDaMaisNova: { canal: string; alertas: string[] }[]) => {
+  const vigentes = new Set<string>();
+  for (const f of fichasDaMaisNova) {
+    f.alertas.forEach((a) => vigentes.add(a));
+    if (f.canal === 'profissional') break;
+  }
+  return [...vigentes];
+};

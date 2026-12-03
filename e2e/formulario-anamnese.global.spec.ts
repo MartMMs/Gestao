@@ -328,6 +328,15 @@ test.describe('Formulário de anamnese configurável', () => {
       expect(Object.keys(await r.json()).sort()).toEqual(['id', 'preenchidoEm']);
       const fichas = JSON.stringify(await (await request.get(`${apiBase()}/clientes/${id}/fichas`, { headers: sup })).json());
       expect(fichas).not.toContain('forjado');
+
+      // Alerta em vigor: a equipe marca o alerta; uma ficha às cegas da recepção depois não apaga
+      const multipla = campos.find((c) => c.rotulo === MULTIPLA)!;
+      const daEquipe = await request.post(`${apiBase()}/clientes/${id}/fichas`, { headers: sup, data: { respostas: { [obrig.id]: 'Não', [multipla.id]: [OPCAO_ALERTA], [prof.id]: 'ok' } } });
+      expect(daEquipe.status(), await daEquipe.text()).toBe(201);
+      const cega = await request.post(`${apiBase()}/clientes/${id}/fichas/recepcao`, { headers: rec, data: { respostas: { [obrig.id]: 'Não' } } });
+      expect(cega.status(), await cega.text()).toBe(201);
+      const alertas = ((await (await request.get(`${apiBase()}/clientes`, { headers: sup })).json()) as Array<{ id: string; alertasClinicos: string[] }>).find((c) => c.id === id)!.alertasClinicos;
+      expect(alertas).toContain(MULTIPLA);
     } finally {
       await apagarClienteDeTeste(request, nome);
     }
@@ -428,6 +437,13 @@ test.describe('Formulário de anamnese configurável', () => {
     const atual = await lerFormulario(request);
     const velho = await request.put(`${apiBase()}/formulario-anamnese`, { headers: await authHeaders(request, CONTAS.admin), data: { versao: atual.versao - 1, campos: atual.campos } });
     expect(velho.status()).toBe(409);
+    // "Carregar modelo do segmento" com a tela velha também não derruba o formulário salvo por outra pessoa
+    const presetVelho = await request.post(`${apiBase()}/formulario-anamnese/preset`, { headers: await authHeaders(request, CONTAS.admin), data: { aplicar: true, versao: atual.versao - 1 } });
+    expect(presetVelho.status()).toBe(409);
+    expect((await lerFormulario(request)).versao).toBe(atual.versao);
+    // Tela antiga sem versão no corpo: recusado (nunca arquiva às cegas)
+    const semVersao = await request.post(`${apiBase()}/formulario-anamnese/preset`, { headers: await authHeaders(request, CONTAS.admin), data: { aplicar: true } });
+    expect(semVersao.status()).toBe(409);
 
     const publico = await (await request.get(`${apiBase()}/autoatendimento/formulario`)).text();
     for (const proibido of ['respostasAlerta', '"canal"', PROF]) expect(publico).not.toContain(proibido);

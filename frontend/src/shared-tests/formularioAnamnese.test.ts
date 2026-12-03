@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  alertasDe, editarOpcoes, fichaDoAto, formularioVazio, obrigatoriaPendente, errosDoCampo, formularioPublico, mudarTipoCampo, lerRespostas, lerSnapshot, montarSnapshot, presetDoSegmento, resumoTexto,
+  alertasDe, alertasVigentes, MENSAGEM_PERGUNTAS_MUDARAM, editarOpcoes, fichaDoAto, formularioVazio, obrigatoriaPendente, errosDoCampo, formularioPublico, mudarTipoCampo, lerRespostas, lerSnapshot, montarSnapshot, presetDoSegmento, resumoTexto,
   validarCampos, type CampoFormulario,
 } from '@shared/formularioAnamnese';
 import { separarFicha, temFichaAnamnese, MARCADOR_ANAMNESE } from '@shared/anamnese';
@@ -89,7 +89,7 @@ describe('validação do editor', () => {
   it('exige rótulo, 2 opções na escolha e chaves únicas; filtra alerta inválido', () => {
     expect(validarCampos([{ rotulo: '', tipo: 'sim_nao' }]).erro).toMatch(/sem rótulo/);
     expect(validarCampos([{ rotulo: 'X', tipo: 'escolha_unica', opcoes: ['A'] }]).erro).toMatch(/2 opções/);
-    expect(validarCampos([{ rotulo: 'Dor', tipo: 'sim_nao' }, { rotulo: 'dor', tipo: 'sim_nao' }]).erro).toMatch(/mesma chave/);
+    expect(validarCampos([{ rotulo: 'Dor', tipo: 'sim_nao' }, { rotulo: 'dor', tipo: 'sim_nao' }]).erro).toMatch(/"Dor" e "dor" ficaram com o mesmo identificador/);
     const { campos } = validarCampos([{ rotulo: 'Dor nas costas', tipo: 'sim_nao', respostasAlerta: ['Sim', 'Talvez'], canal: 'apenas_profissional' }]);
     expect(campos[0]).toMatchObject({ chave: 'dor_nas_costas', respostasAlerta: ['Sim'], canal: 'apenas_profissional', dadoSensivel: true });
   });
@@ -198,5 +198,49 @@ describe('ficha obrigatória com formulário vazio', () => {
     expect(formularioVazio([], 0)).toBe(false); // nunca inicializado: o modelo do segmento ainda vai ser criado
     // Recepção sem pergunta do totem, mas com pergunta só do profissional: continua exigindo
     expect(formularioVazio([{ ativa: true }], 3)).toBe(false);
+  });
+});
+
+describe('banca 3: regras novas', () => {
+  it('alertas em vigor: ficha às cegas soma; só a da equipe substitui', () => {
+    const fichas = [
+      { canal: 'recepcao', alertas: [] }, // recepção respondeu "Não" na alergia: não apaga
+      { canal: 'totem', alertas: ['Gestante'] },
+      { canal: 'profissional', alertas: ['Alergia'] },
+      { canal: 'profissional', alertas: ['Antigo'] }, // antes da última ficha da equipe: já substituído
+    ];
+    expect(alertasVigentes(fichas).sort()).toEqual(['Alergia', 'Gestante']);
+    expect(alertasVigentes([{ canal: 'profissional', alertas: [] }, { canal: 'profissional', alertas: ['X'] }])).toEqual([]);
+    expect(alertasVigentes([])).toEqual([]);
+  });
+  it('resposta só de pergunta arquivada ou de outro canal avisa, em vez de seguir sem ficha', () => {
+    const campos = [
+      campo({ id: 'g', chave: 'g', rotulo: 'Gestante', tipo: 'sim_nao', ordem: 0 }),
+      campo({ id: 'a', chave: 'a', rotulo: 'Arquivada', tipo: 'sim_nao', ativa: false, ordem: 1 }),
+      campo({ id: 'p', chave: 'p', rotulo: 'Do profissional', tipo: 'texto_livre', canal: 'apenas_profissional', ordem: 2 }),
+    ];
+    expect(fichaDoAto(campos, { a: 'Sim' }, 'supervisor')).toEqual({ ok: false, erro: MENSAGEM_PERGUNTAS_MUDARAM });
+    expect(fichaDoAto(campos, { p: 'texto' }, 'receptionist')).toEqual({ ok: false, erro: MENSAGEM_PERGUNTAS_MUDARAM });
+    expect(fichaDoAto(campos, { a: '  ' }, 'supervisor')).toBeNull(); // nada respondido de fato
+  });
+  it('renomear opção para o nome de outra não leva o alerta para a repetida', () => {
+    const base = { rotulo: 'P', tipo: 'escolha_unica' as const, opcoes: ['A', 'B'], respostasAlerta: ['A'] };
+    expect(editarOpcoes(base, ['B', 'B']).respostasAlerta).toEqual([]);
+  });
+  it('pergunta nova com o texto de uma arquivada aponta a arquivada', () => {
+    const r = validarCampos([{ rotulo: 'Nota técnica', tipo: 'texto_livre', ativa: false }, { rotulo: 'Nota técnica', tipo: 'texto_livre' }]);
+    expect(r.erro).toBe('Já existe a pergunta "Nota técnica" em "Perguntas arquivadas". Reative-a ou mude o texto da nova.');
+    // Ordem inversa (a ativa vem antes da arquivada) dá o mesmo aviso
+    expect(validarCampos([{ rotulo: 'Nota técnica', tipo: 'texto_livre' }, { rotulo: 'Nota técnica', tipo: 'texto_livre', ativa: false }]).erro).toMatch(/Perguntas arquivadas/);
+  });
+  it('texto livre: 500 caracteres passa, 501 é recusado; sim_nao só aceita "Sim"/"Não" exatos', () => {
+    const campos = [
+      campo({ id: 't', chave: 't', rotulo: 'Texto', tipo: 'texto_livre', ordem: 0 }),
+      campo({ id: 's', chave: 's', rotulo: 'SN', tipo: 'sim_nao', ordem: 1 }),
+    ];
+    expect(lerRespostas(campos, { t: 'x'.repeat(500) }, 'totem').erro).toBeUndefined();
+    expect(lerRespostas(campos, { t: 'x'.repeat(501) }, 'totem').erro).toBeDefined();
+    expect(lerRespostas(campos, { s: 'sim' }, 'totem').erro).toBe('Resposta inválida em "SN".');
+    expect(lerRespostas(campos, { s: 'Sim' }, 'totem').erro).toBeUndefined();
   });
 });

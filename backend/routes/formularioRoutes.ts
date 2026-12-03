@@ -21,14 +21,15 @@ const resumoAuditoria = (campos: CampoFormulario[], versao: number) => ({
   arquivados: campos.filter((c) => !c.ativa).map((c) => c.rotulo),
 });
 
-export function createFormularioRouter(notificar: Notificar) {
+// notificarFormulario: mudou a estrutura (PUT/modelo); as telas abertas recarregam as perguntas
+export function createFormularioRouter(notificar: Notificar, notificarFormulario: Notificar = notificar) {
   const router = Router();
 
   // Gestão: todos os campos (ativos e arquivados), só admin e supervisão
   router.get('/formulario-anamnese', verificarSupervisorToken, async (_req, res) => {
     try {
-      const { campos, versao } = await listarCampos();
-      res.json({ campos, versao, segmento: (await getEmpresaConfig()).segmento });
+      const { campos, versao, segmento } = await listarCampos();
+      res.json({ campos, versao, segmento });
     } catch (error) {
       responderErro(res, error, 'Erro ao buscar o formulário de anamnese.');
     }
@@ -96,7 +97,7 @@ export function createFormularioRouter(notificar: Notificar) {
         });
         return { antes, depois };
       });
-      notificar();
+      notificarFormulario();
       res.json(resultado.depois);
     } catch (error) {
       responderErro(res, error, 'Erro ao salvar o formulário de anamnese.');
@@ -113,6 +114,10 @@ export function createFormularioRouter(notificar: Notificar) {
       const depois = await transacaoComTravas(async (tx) => {
         await travarChave(tx, TRAVA_FORMULARIO);
         const antes = await lerCampos(tx);
+        // Mesma conferência do PUT: quem estava com a tela velha não arquiva o que outra pessoa acabou de salvar
+        if (req.body?.versao !== antes.versao) {
+          throw new HttpError(409, 'Outra pessoa alterou o formulário enquanto você editava. Feche e abra de novo para ver a versão atual.', CODIGO_CONFIG_DESATUALIZADA);
+        }
         const nova = antes.versao + 1;
         // Arquiva, nunca apaga: as fichas antigas guardam a própria cópia das perguntas
         await tx.campoFormulario.updateMany({ where: { ativa: true }, data: { ativa: false, versao: nova } });
@@ -131,7 +136,7 @@ export function createFormularioRouter(notificar: Notificar) {
         });
         return resultado;
       });
-      notificar();
+      notificarFormulario();
       res.json(depois);
     } catch (error) {
       responderErro(res, error, 'Erro ao carregar o modelo do segmento.');

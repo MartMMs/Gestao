@@ -7,7 +7,7 @@ import { getDuration } from '../utils/appointmentCore';
 import { AppointmentScheduleFields } from '../../../components/AppointmentScheduleFields';
 import { ModalFormulario } from '../../../components/ModalFormulario';
 import { fichaOculta, formatAnamneseStorage, hasAnamnese, initialAnamnese, parseClientObservation, type AnamneseData } from '../../../utils/anamneseUtils';
-import type { ValorResposta } from '@shared/formularioAnamnese';
+import { MENSAGEM_PERGUNTAS_MUDARAM, type ValorResposta } from '@shared/formularioAnamnese';
 import { FichaAnamneseModal } from '../../../components/FichaAnamneseModal';
 import { FichaNovaModal, usePerguntasDaFicha } from '../../../components/FichaNovaModal';
 import { temRespostas } from '@shared/formularioAnamnese';
@@ -357,6 +357,11 @@ export function BookingModal({ receptionDate, initialTime, initialEmpId, clients
     // CPF só do próprio cadastro: buscar por nome no histórico misturava homônimos
     const finalCpf = client.cpf || '';
 
+    // Ficha preenchida é da pessoa de antes (novo cliente ou homônimo): nunca vai junto para outro cadastro
+    if (client.id !== selectedClientId && temRespostas(respostasFicha)) {
+      setRespostasFicha({});
+      setToastMessage('A ficha preenchida foi descartada: preencha de novo para este cliente.');
+    }
     setSelectedClientId(client.id);
     setBookName(client.nome);
     setBookPhone(formatPhone(client.telefone || ''));
@@ -515,6 +520,12 @@ export function BookingModal({ receptionDate, initialTime, initialEmpId, clients
         setToastMessage(bookEmp === currentUser?.id ? 'Agendamento salvo na sua agenda!' : `Agendamento salvo na agenda de ${selectedEmployee?.name.split(' ')[0] ?? 'profissional'}!`);
       }
     } catch (error) {
+      // Perguntas da ficha mudaram (409 da ficha, não da agenda): o aviso vai para a ficha, não para "horário indisponível"
+      if (isApiError(error) && error.message === MENSAGEM_PERGUNTAS_MUDARAM) {
+        setErrorMessage(error.message);
+        setShowAnamnese(true);
+        return;
+      }
       if (isApiError(error) && error.status === 409) {
         setConflictMessage(error.message || 'Conflito de horário detectado. Atualize a agenda e tente outro intervalo.');
         return;

@@ -32,7 +32,7 @@ export function createRouter(eventos: Eventos) {
   // Habilidade muda quem pode atender: serviços e equipe recarregam
   router.use(createHabilidadesRouter(() => eventos.notificarMudanca([...ESCOPOS.servicos, ...ESCOPOS.equipe])));
 
-  router.use(createFormularioRouter(() => eventos.notificarMudanca(ESCOPOS.clientes)));
+  router.use(createFormularioRouter(() => eventos.notificarMudanca(ESCOPOS.clientes), () => eventos.notificarMudanca(ESCOPOS.formulario)));
 
   return router;
 }

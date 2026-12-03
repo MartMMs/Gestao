@@ -161,7 +161,8 @@ export function PersonalizarFormularioModal({ onClose }: { onClose: () => void }
       setAlterado(false);
       setMensagem({ tipo: 'ok', texto: 'Formulário salvo. O totem e a ficha da equipe já usam as novas perguntas.' });
     } catch (err) {
-      const desatualizado = isApiError(err) && (err.code === CODIGO_CONFIG_DESATUALIZADA || err.status === 409);
+      // Só a versão velha pede recarregar; outro 409 (ex.: chave de campo arquivado) mostra a mensagem e mantém o rascunho
+      const desatualizado = isApiError(err) && err.code === CODIGO_CONFIG_DESATUALIZADA;
       setMensagem({
         tipo: 'erro', desatualizado,
         texto: desatualizado
@@ -173,7 +174,7 @@ export function PersonalizarFormularioModal({ onClose }: { onClose: () => void }
 
   const aplicarPreset = async () => {
     try {
-      const gravado = await preset.mutateAsync();
+      const gravado = await preset.mutateAsync(versao);
       setCampos(gravado.campos.map(paraRascunho));
       setVersao(gravado.versao);
       setAlterado(false);
@@ -181,7 +182,8 @@ export function PersonalizarFormularioModal({ onClose }: { onClose: () => void }
       setMensagem({ tipo: 'ok', texto: 'Modelo do segmento carregado. As perguntas anteriores foram arquivadas; as fichas antigas continuam guardadas.' });
     } catch (err) {
       setConfirmarPreset(false);
-      setMensagem({ tipo: 'erro', texto: err instanceof Error ? err.message : 'Não foi possível carregar o modelo.' });
+      const desatualizado = isApiError(err) && err.code === CODIGO_CONFIG_DESATUALIZADA;
+      setMensagem({ tipo: 'erro', desatualizado, texto: err instanceof Error ? err.message : 'Não foi possível carregar o modelo.' });
     }
   };
 

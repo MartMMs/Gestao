@@ -17,6 +17,7 @@ import {
 } from '../../shared/anamnese';
 import { getEmpresaConfig } from '../services/configService';
 import { gravarFichaNoAto } from '../services/formularioService';
+import { alertasVigentes } from '../../shared/formularioAnamnese';
 import { formatarDataHoraBR as formatarDataHora } from '../../shared/datasBR';
 import { MAX_LINHAS_IMPORTACAO, MENSAGEM_EMAIL_INVALIDO, emailValido, erroNomeCliente, lerCliente, limparTexto, validarImportacao, type DadosCliente } from '../../shared/clientes';
 import { LIMITE_OBSERVACAO, MENSAGEM_CPF_INVALIDO, MENSAGEM_TELEFONE_INVALIDO, apenasDigitos, cpfValido, normalizarNome, normalizarTelefone, normalizarTexto, telefoneValido, valorMascarado } from '../../shared/validadores';
@@ -63,15 +64,21 @@ export function createClientesRouter(notificar: Notificar) {
 
       // temAnamnese: só se há ficha, sem o conteúdo (quem não vê saúde, como a recepção, também precisa do aviso).
       // acessoSaude: quem pede vê e grava a ficha deste cliente (a tela não oferece edição que a API recusaria)
-      // alertasClinicos: rótulos marcados como alerta na última ficha do formulário (só para quem vê a saúde do cliente;
-      // a existência da ficha conta no temAnamnese para todos, como a ficha antiga)
+      // alertasClinicos: alertas em vigor (alertasVigentes: ficha às cegas soma, só a da equipe substitui), só para quem
+      // vê a saúde do cliente; a existência da ficha conta no temAnamnese para todos, como a ficha antiga
       const meus = supervisor ? null : await clientesComAcessoSaude(req);
       const comSaude = filtrados.map((c) => c.id);
-      const ultimas = comSaude.length ? await prisma.fichaPreenchida.findMany({
-        where: { clienteId: { in: comSaude }, vinculadaAoCliente: true },
-        orderBy: { preenchidoEm: 'desc' }, distinct: ['clienteId'], select: { clienteId: true, alertas: true },
-      }) : [];
-      const alertas = new Map(ultimas.map((f) => [f.clienteId, f.alertas]));
+      // shortcut: só as 20 fichas mais novas de cada cliente entram na conta (leitura limitada, mesmo com muitas fichas
+      // às cegas); alerta de ficha às cegas mais antiga que isso some até a equipe registrar uma ficha nova
+      const fichas = comSaude.length ? await prisma.$queryRaw<{ clienteId: string; canal: string; alertas: string[] }[]>`
+        SELECT "clienteId", canal, alertas FROM (
+          SELECT id, "clienteId", canal, alertas, "preenchidoEm",
+                 row_number() OVER (PARTITION BY "clienteId" ORDER BY "preenchidoEm" DESC, id DESC) AS n
+          FROM "FichaPreenchida" WHERE "vinculadaAoCliente" AND "clienteId" = ANY(${comSaude}::text[])
+        ) f WHERE n <= 20 ORDER BY "clienteId", "preenchidoEm" DESC, id DESC` : [];
+      const porCliente = new Map<string, { canal: string; alertas: string[] }[]>();
+      for (const f of fichas) porCliente.set(f.clienteId, [...(porCliente.get(f.clienteId) ?? []), f]);
+      const alertas = new Map([...porCliente].map(([id, lista]) => [id, alertasVigentes(lista)]));
       const comAviso = <T extends { id: string; observacao: string | null }>(c: T, original: { observacao: string | null }, acessoSaude: boolean) =>
         ({ ...c, temAnamnese: temFichaAnamnese(original.observacao) || alertas.has(c.id), acessoSaude, alertasClinicos: acessoSaude ? alertas.get(c.id) ?? [] : [] });
       if (!meus) return res.json(filtrados.map((c) => comAviso(c, c, true)));

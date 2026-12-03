@@ -4,6 +4,7 @@ import { AutoatendimentoReservaSession, Voucher } from '../../../types';
 import { confirmarPagamentoAutoatendimento, type DadosClienteTotem } from '../services/autoatendimentoService';
 import { formatarReais } from '../../../utils/formatters';
 import { mensagemDeErro } from '../utils/erros';
+import { MENSAGEM_PERGUNTAS_MUDARAM } from '@shared/formularioAnamnese';
 
 interface StepCheckoutProps {
   reservation: AutoatendimentoReservaSession;
@@ -178,9 +179,15 @@ export function StepCheckout({
           </div>
 
           {error && (
-            <div className="p-4 rounded-xl bg-error/10 border border-error/30 text-error text-xs flex items-center gap-2">
+            <div className="p-4 rounded-xl bg-error/10 border border-error/30 text-error text-xs flex flex-wrap items-center gap-2">
               <span className="material-symbols-outlined text-[18px]">error</span>
               <span>{error}</span>
+              {/* As perguntas mudaram no meio do caminho: a ficha (passo anterior) busca as novas ao abrir */}
+              {error === MENSAGEM_PERGUNTAS_MUDARAM && (
+                <button type="button" onClick={onBack} className="min-h-11 px-4 rounded-xl bg-error text-on-error font-bold uppercase tracking-widest">
+                  Responder a ficha de novo
+                </button>
+              )}
             </div>
           )}
 
@@ -236,9 +243,15 @@ export function StepCheckout({
           </div>
 
           {error && (
-            <div className="p-4 rounded-xl bg-error/10 border border-error/30 text-error text-xs flex items-center gap-2">
+            <div className="p-4 rounded-xl bg-error/10 border border-error/30 text-error text-xs flex flex-wrap items-center gap-2">
               <span className="material-symbols-outlined text-[18px]">error</span>
               <span>{error}</span>
+              {/* As perguntas mudaram no meio do caminho: a ficha (passo anterior) busca as novas ao abrir */}
+              {error === MENSAGEM_PERGUNTAS_MUDARAM && (
+                <button type="button" onClick={onBack} className="min-h-11 px-4 rounded-xl bg-error text-on-error font-bold uppercase tracking-widest">
+                  Responder a ficha de novo
+                </button>
+              )}
             </div>
           )}
 

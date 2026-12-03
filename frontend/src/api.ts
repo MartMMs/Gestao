@@ -1021,7 +1021,7 @@ export const useSalvarFormulario = (token: string | null) => {
 export const useAplicarPreset = (token: string | null) => {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: () => fetchApi('/formulario-anamnese/preset', token, { method: 'POST', body: JSON.stringify({ aplicar: true }) }) as Promise<FormularioAnamnese>,
+    mutationFn: (versao: number) => fetchApi('/formulario-anamnese/preset', token, { method: 'POST', body: JSON.stringify({ aplicar: true, versao }) }) as Promise<FormularioAnamnese>,
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ['formulario-anamnese'] }),
   });
 };

@@ -1,11 +1,12 @@
 import type { Prisma, CampoFormulario as CampoDb } from '@prisma/client';
 import { prisma } from '../db';
-import { transacaoComTravas, travarChave } from '../lib/transacao';
+import { transacaoComTravas, travarChave, travarChaveCompartilhada } from '../lib/transacao';
 import type { Request } from 'express';
 import { getUsuario } from '../auth';
 import { HttpError } from '../lib/http';
+import { CODIGO_CONFIG_DESATUALIZADA } from '../../shared/codigosErro';
 import { registrarAuditoria } from '../lib/auditoria';
-import { alertasDe, fichaDoAto, formularioVazio, montarSnapshot, presetDoSegmento, type CampoFormulario, type ItemFicha, type TipoCampo, type CanalCampo } from '../../shared/formularioAnamnese';
+import { MENSAGEM_PERGUNTAS_MUDARAM, alertasDe, fichaDoAto, formularioVazio, montarSnapshot, presetDoSegmento, type CampoFormulario, type ItemFicha, type TipoCampo, type CanalCampo } from '../../shared/formularioAnamnese';
 import { getEmpresaConfig } from './configService';
 
 // Mesma trava em toda escrita do formulário (editor, preset e a criação inicial)
@@ -23,7 +24,7 @@ export const paraCampo = (c: CampoDb): CampoFormulario => ({
  * Campos do formulário, criando na primeira vez os do segmento da empresa (formularioVersao 0 = nunca inicializado).
  * Quem atualiza o sistema sem reconfigurar continua com as mesmas perguntas que o totem já fazia.
  */
-export const listarCampos = async (): Promise<{ campos: CampoFormulario[]; versao: number }> => {
+export const listarCampos = async (): Promise<{ campos: CampoFormulario[]; versao: number; segmento: string }> => {
   const config = await getEmpresaConfig();
   if (config.formularioVersao === 0) {
     await transacaoComTravas(async (tx) => {
@@ -37,7 +38,8 @@ export const listarCampos = async (): Promise<{ campos: CampoFormulario[]; versa
       await tx.configuracaoEmpresa.update({ where: { id: 'default' }, data: { formularioVersao: 1 } });
     });
   }
-  return lerCampos(prisma);
+  // Segmento junto: a tela de gestão não precisa ler a configuração de novo
+  return { ...(await lerCampos(prisma)), segmento: config.segmento };
 };
 
 export const lerCampos = async (db: Db) => {
@@ -50,18 +52,28 @@ export const lerCampos = async (db: Db) => {
 
 type CanalGravado = 'totem' | 'recepcao' | 'profissional';
 
-/** Única gravação de FichaPreenchida: snapshot imutável e alertas calculados aqui, para todo canal. */
-export const criarFicha = (tx: Prisma.TransactionClient, f: {
+/**
+ * Única gravação de FichaPreenchida: snapshot imutável e alertas calculados aqui, para todo canal. Confere, com a trava
+ * do formulário, que as respostas foram validadas na versão atual (um PUT/modelo no meio do envio dá 409, não uma
+ * ficha validada por regras velhas).
+ */
+export const criarFicha = async (tx: Prisma.TransactionClient, f: {
   clienteId: string; canal: CanalGravado; itens: ItemFicha[]; versao: number;
   autorId?: string | null; agendamentoId?: string; vinculadaAoCliente?: boolean;
-}) => tx.fichaPreenchida.create({
-  data: {
-    clienteId: f.clienteId, canal: f.canal, versaoFormulario: f.versao, agendamentoId: f.agendamentoId, vinculadaAoCliente: f.vinculadaAoCliente,
-    // Recepção grava as perguntas do totem/ambos: o snapshot segue as regras de visibilidade do totem
-    snapshot: montarSnapshot(f.itens, f.versao, f.canal === 'profissional' ? 'profissional' : 'totem'),
-    alertas: alertasDe(f.itens), preenchidoPorId: f.autorId ?? null,
-  },
-});
+}) => {
+  // Compartilhada: gravações de ficha não esperam umas pelas outras, só pelo PUT/modelo do formulário (exclusivos)
+  await travarChaveCompartilhada(tx, TRAVA_FORMULARIO);
+  const atual = await tx.configuracaoEmpresa.findUnique({ where: { id: 'default' }, select: { formularioVersao: true } });
+  if ((atual?.formularioVersao ?? 0) !== f.versao) throw new HttpError(409, MENSAGEM_PERGUNTAS_MUDARAM, CODIGO_CONFIG_DESATUALIZADA);
+  return tx.fichaPreenchida.create({
+    data: {
+      clienteId: f.clienteId, canal: f.canal, versaoFormulario: f.versao, agendamentoId: f.agendamentoId, vinculadaAoCliente: f.vinculadaAoCliente,
+      // Recepção grava as perguntas do totem/ambos: o snapshot segue as regras de visibilidade do totem
+      snapshot: montarSnapshot(f.itens, f.versao, f.canal === 'profissional' ? 'profissional' : 'totem'),
+      alertas: alertasDe(f.itens), preenchidoPorId: f.autorId ?? null,
+    },
+  });
+};
 
 /**
  * Grava, na transação do cadastro/agendamento, a ficha enviada junto. 'gravou'; 'sem_ficha' (não veio resposta);
@@ -70,6 +82,7 @@ export const criarFicha = (tx: Prisma.TransactionClient, f: {
 export const gravarFichaNoAto = async (
   tx: Prisma.TransactionClient, req: Request, cliente: { id: string; codigo?: number | null }, respostas: unknown,
 ): Promise<'gravou' | 'sem_ficha' | 'formulario_vazio'> => {
+  await travarChaveCompartilhada(tx, TRAVA_FORMULARIO);
   const { campos, versao } = await lerCampos(tx);
   const ficha = fichaDoAto(campos, respostas, getUsuario(req)?.papel);
   if (!ficha) return formularioVazio(campos, versao) ? 'formulario_vazio' : 'sem_ficha';
