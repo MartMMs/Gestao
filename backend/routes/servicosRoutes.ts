@@ -29,8 +29,10 @@ const numeroOuNaN = (valor: unknown) => {
   return NaN;
 };
 const PRECO_MAXIMO = 100_000;
+const MAX_PESSOAS = 20;
+const booleano = (valor: unknown, padrao: boolean) => (typeof valor === 'boolean' ? valor : padrao);
 
-const validarServico = (entrada: unknown) => {
+export const validarServico = (entrada: unknown) => {
   const payload = (entrada && typeof entrada === 'object' ? entrada : {}) as Record<string, unknown>;
   const nome = typeof payload?.nome === 'string' ? payload.nome.trim() : '';
   const preco = numeroOuNaN(payload?.preco);
@@ -74,6 +76,13 @@ const validarServico = (entrada: unknown) => {
   if (comissaoPercentual !== null && (!Number.isFinite(comissaoPercentual) || comissaoPercentual < 0 || comissaoPercentual > 100)) {
     return { erro: 'A comissão deve ser um valor entre 0 e 100%.' };
   }
+  const minPessoas = payload.minPessoas === undefined ? 1 : numeroOuNaN(payload.minPessoas);
+  const maxPessoas = payload.maxPessoas === undefined ? minPessoas : numeroOuNaN(payload.maxPessoas);
+  if (!Number.isInteger(minPessoas) || !Number.isInteger(maxPessoas) || minPessoas < 1 || maxPessoas < minPessoas || maxPessoas > MAX_PESSOAS) {
+    return { erro: `Informe a quantidade de pessoas: mínimo de 1 e máximo de ${MAX_PESSOAS}, com o máximo maior ou igual ao mínimo.` };
+  }
+  // Opções de acompanhante só fazem sentido para mais de uma pessoa: no individual ficam desligadas
+  const emGrupo = maxPessoas > 1;
   if (modoElegibilidade === 'cargo' && cargosPermitidos.length === 0) {
     return { erro: 'Selecione ao menos um cargo para serviços com restrição por cargo.' };
   }
@@ -85,6 +94,12 @@ const validarServico = (entrada: unknown) => {
     data: {
       nome, preco: Math.round(preco * 100) / 100, duracao, icone: icone || 'design_services', descricao, categoria, tempoHigienizacaoMin, comissaoPercentual, ordem,
       modoElegibilidade, cargosPermitidos, profissionaisPermitidos,
+      visivelNoTotem: booleano(payload.visivelNoTotem, true),
+      usaSala: booleano(payload.usaSala, false),
+      minPessoas, maxPessoas,
+      profissionalPorPessoa: emGrupo && booleano(payload.profissionalPorPessoa, false),
+      precoPorPessoa: emGrupo && booleano(payload.precoPorPessoa, false),
+      pedirDadosAcompanhantes: emGrupo && booleano(payload.pedirDadosAcompanhantes, true),
     },
   };
 };

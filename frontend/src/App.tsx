@@ -9,7 +9,7 @@ import { LoginView } from './components/LoginView';
 import { TrocarSenhaView } from './components/TrocarSenhaView';
 import io from 'socket.io-client';
 import { getSocketUrl } from './config/api';
-import { Appointment, Service, Client, Role, TurnoSwapRequest, TurnoSwapStatus, ServiceEligibilityMode, EmployeeUpdate } from './types'; // Tipos mais fortes
+import { Appointment, Service, Client, Role, TurnoSwapRequest, TurnoSwapStatus, ServiceEligibilityMode, EmployeeUpdate, OpcoesServico, opcoesDoServico } from './types'; // Tipos mais fortes
 import {
   useAppointments, useAddAppointment, useCompleteAppointment, useChangeAppointmentStatus,
   useCancelAppointment, useReassignAppointment, useEditAppointment, useDeleteAppointment,
@@ -61,7 +61,7 @@ type ServicePayload = {
   categoria?: string;
   tempoHigienizacaoMin?: number | string;
   comissaoPercentual?: number | string;
-};
+} & Partial<OpcoesServico>;
 
 const normalizeEligibilityMode = (value: unknown): ServiceEligibilityMode => {
   if (value === 'cargo' || value === 'habilidade' || value === 'profissional' || value === 'livre') return value;
@@ -153,6 +153,7 @@ const normalizeServicePayload = (service: ServicePayload): { data?: Omit<Service
       categoria: categoria || '',
       tempoHigienizacaoMin,
       comissaoPercentual,
+      ...opcoesDoServico(service),
     },
   };
 };

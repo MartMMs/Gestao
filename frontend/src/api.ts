@@ -223,6 +223,13 @@ interface BackendService {
   categoria?: string | null;
   tempoHigienizacaoMin?: number | string | null;
   comissaoPercentual?: number | string | null;
+  visivelNoTotem?: boolean;
+  usaSala?: boolean;
+  minPessoas?: number;
+  maxPessoas?: number;
+  profissionalPorPessoa?: boolean;
+  precoPorPessoa?: boolean;
+  pedirDadosAcompanhantes?: boolean;
 }
 
 interface BackendTurnoSwapRequest {
@@ -348,6 +355,14 @@ const normalizeService = (service: BackendService): Service => {
     categoria: typeof service.categoria === 'string' ? service.categoria : '',
     tempoHigienizacaoMin: Number.isFinite(parsedHigiene) && parsedHigiene >= 0 ? parsedHigiene : 0,
     comissaoPercentual: Number.isFinite(parsedComissao) ? parsedComissao : undefined,
+    // Resposta antiga (sem os campos) vale como serviço individual
+    visivelNoTotem: service.visivelNoTotem !== false,
+    usaSala: service.usaSala === true,
+    minPessoas: Number.isInteger(service.minPessoas) ? Number(service.minPessoas) : 1,
+    maxPessoas: Number.isInteger(service.maxPessoas) ? Number(service.maxPessoas) : 1,
+    profissionalPorPessoa: service.profissionalPorPessoa === true,
+    precoPorPessoa: service.precoPorPessoa === true,
+    pedirDadosAcompanhantes: service.pedirDadosAcompanhantes !== false,
   };
 };
 

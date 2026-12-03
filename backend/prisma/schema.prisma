@@ -89,6 +89,19 @@ model Servico {
   ativo                Boolean       @default(true)
   // Posição no catálogo (menor primeiro)
   ordem                Int           @default(0)
+  // Some só do totem (a equipe ainda agenda); "ativo" tira de tudo
+  visivelNoTotem       Boolean       @default(true)
+  // Ocupa uma sala; desligado, o serviço não depende de sala livre
+  usaSala              Boolean       @default(false)
+  // Individual = 1/1, casal = 2/2, grupo = faixa
+  minPessoas           Int           @default(1)
+  maxPessoas           Int           @default(1)
+  // true: um profissional por pessoa (massagem a dois); false: um profissional atende todos (grupo)
+  profissionalPorPessoa Boolean      @default(false)
+  // Preço multiplicado pela quantidade de pessoas
+  precoPorPessoa       Boolean       @default(false)
+  // Pede nome/contato de cada acompanhante (só vale com maxPessoas > 1)
+  pedirDadosAcompanhantes Boolean    @default(true)
   agendamentos         Agendamento[]
 }
 

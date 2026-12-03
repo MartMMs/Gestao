@@ -74,6 +74,13 @@ const MAX_RESERVAS_POR_IP_DIA = ambiente.totemMaxReservasPorIpDia;
 const DURACAO_MAXIMA_TOTEM_MIN = 4 * 60;
 const MENSAGEM_DURACAO_MAXIMA = `Pelo totem, cada reserva pode ter até ${DURACAO_MAXIMA_TOTEM_MIN / 60} horas. Escolha menos serviços ou fale com a recepção.`;
 
+// Serviço escondido do totem continua ativo para a equipe: o pedido direto pela API também é recusado
+const doTotem = async (servicoIds: unknown, servicoId: unknown) => {
+  const servicos = await buscarServicosPorId(prisma, lerIdsServicos(servicoIds, servicoId));
+  if (servicos.some((s) => !s.visivelNoTotem)) throw new HttpError(404, 'Algum dos serviços escolhidos não está mais disponível.');
+  return servicos;
+};
+
 const limiteDeData = () => {
   const limite = new Date(Date.now() + HORIZONTE_RESERVA_DIAS * 86_400_000);
   return partesNoFuso(limite).data;
@@ -176,7 +183,7 @@ export function createAutoatendimentoRouter(eventos: Eventos) {
 
   router.get('/servicos', async (_req, res) => {
     try {
-      const servicos = await prisma.servico.findMany({ where: { ativo: true }, orderBy: [{ ordem: 'asc' }, { nome: 'asc' }] });
+      const servicos = await prisma.servico.findMany({ where: { ativo: true, visivelNoTotem: true }, orderBy: [{ ordem: 'asc' }, { nome: 'asc' }] });
       // Regras de quem atende (profissionais, cargos, habilidades) e comissão são internas: o catálogo público não as leva
       res.json(servicos.map(({
         profissionaisPermitidos: _ids, comissaoPercentual: _comissao, cargosPermitidos: _cargos, habilidadesPermitidasLegado: _hab, ...s
@@ -205,7 +212,7 @@ export function createAutoatendimentoRouter(eventos: Eventos) {
         return res.status(400).json({ erro: `Reservas pelo totem podem ser feitas com até ${HORIZONTE_RESERVA_DIAS} dias de antecedência.` });
       }
 
-      const servicos = await buscarServicosPorId(prisma, lerIdsServicos(req.query.servicoIds, req.query.servicoId));
+      const servicos = await doTotem(req.query.servicoIds, req.query.servicoId);
       const resumo = resumoServicos(servicos);
       // Avisa já na escolha (não só ao reservar) que a soma dos serviços passa do limite do totem
       if (resumo.duracaoTotalSlot > DURACAO_MAXIMA_TOTEM_MIN) return res.status(400).json({ erro: MENSAGEM_DURACAO_MAXIMA });
@@ -348,7 +355,7 @@ export function createAutoatendimentoRouter(eventos: Eventos) {
         return res.status(403).json({ erro: 'O autoatendimento está temporariamente desativado pela administração.', desativado: true });
       }
 
-      const servicos = await buscarServicosPorId(prisma, lerIdsServicos(req.body.servicoIds, req.body.servicoId));
+      const servicos = await doTotem(req.body.servicoIds, req.body.servicoId);
       const resumo = resumoServicos(servicos);
       if (resumo.duracaoTotalSlot > DURACAO_MAXIMA_TOTEM_MIN) return res.status(400).json({ erro: MENSAGEM_DURACAO_MAXIMA });
       const erroHorario = validarHorarioAgendamento(data, horario, resumo.duracaoTotalSlot, {

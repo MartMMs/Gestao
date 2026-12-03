@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { formatarReais } from '../../../utils/formatters';
 import { ConfirmDialog } from '../../../components/ConfirmDialog';
 import { motion } from 'motion/react';
-import { Habilidade, Service, ServiceEligibilityMode } from '../../../types';
+import { Habilidade, OpcoesServico, Service, ServiceEligibilityMode } from '../../../types';
 import { isApiError, useCompanyConfig, useToggleServiceActive } from '../../../api';
 import { useAuth } from '../../../AuthContext';
 import { LIMITE_CATEGORIA, agruparCategorias, montarCategoria, separarCategoria } from '../utils/categorias';
@@ -57,7 +57,19 @@ interface SupervisorServicosTabProps {
   appendRuleToken: (currentValue: string, nextToken: string) => string;
   newServiceDescription: string;
   setNewServiceDescription: (value: string) => void;
+  opcoes: OpcoesServico;
+  setOpcoes: React.Dispatch<React.SetStateAction<OpcoesServico>>;
 }
+
+type Participacao = 'individual' | 'casal' | 'grupo';
+const PARTICIPACOES: Array<{ valor: Participacao; rotulo: string; icone: string; pessoas: Pick<OpcoesServico, 'minPessoas' | 'maxPessoas'> }> = [
+  { valor: 'individual', rotulo: 'Individual', icone: 'person', pessoas: { minPessoas: 1, maxPessoas: 1 } },
+  { valor: 'casal', rotulo: 'Casal', icone: 'group', pessoas: { minPessoas: 2, maxPessoas: 2 } },
+  { valor: 'grupo', rotulo: 'Grupo', icone: 'groups', pessoas: { minPessoas: 2, maxPessoas: 6 } },
+];
+const participacaoDe = ({ minPessoas, maxPessoas }: OpcoesServico): Participacao =>
+  maxPessoas <= 1 ? 'individual' : minPessoas === 2 && maxPessoas === 2 ? 'casal' : 'grupo';
+const CAIXA = 'flex items-start gap-2.5 text-sm text-on-surface cursor-pointer';
 
 export function SupervisorServicosTab({
   services,
@@ -101,7 +113,13 @@ export function SupervisorServicosTab({
   appendRuleToken,
   newServiceDescription,
   setNewServiceDescription,
+  opcoes,
+  setOpcoes,
 }: SupervisorServicosTabProps) {
+  const participacao = participacaoDe(opcoes);
+  const mudar = (parcial: Partial<OpcoesServico>) => setOpcoes((atual) => ({ ...atual, ...parcial }));
+  // Campo numérico vazio vira 1 (o servidor recusa a faixa inválida com a mensagem certa)
+  const pessoas = (valor: string) => Math.max(1, Math.trunc(Number(valor)) || 1);
   const [servicoParaExcluir, setServicoParaExcluir] = useState<Service | null>(null);
   // Clicar num serviço leva ao formulário (no celular ele fica abaixo da lista) já no campo nome
   const formRef = useRef<HTMLElement>(null);
@@ -327,7 +345,7 @@ export function SupervisorServicosTab({
         <h3 id="form-servico-titulo" className="text-lg font-headline text-on-surface mb-5">{editingServiceId ? 'Editar serviço' : 'Novo serviço'}</h3>
         <form onSubmit={enviarServico} className="space-y-6">
           <fieldset className="space-y-4">
-            <legend className={LEGENDA}>1. Dados básicos</legend>
+            <legend className={LEGENDA}>1. Básico</legend>
             <label className={ROTULO}>
               Nome <span className="text-error" aria-hidden="true">*</span>
               <input required type="text" value={newServiceName} onChange={e => setNewServiceName(e.target.value)} className={CAMPO} placeholder="Ex.: Avaliação inicial" />
@@ -389,10 +407,6 @@ export function SupervisorServicosTab({
               Descrição <span className="font-normal text-on-surface-variant">(opcional: aparece no totem)</span>
               <textarea value={newServiceDescription} onChange={e => setNewServiceDescription(e.target.value)} rows={2} className={`${CAMPO} h-auto py-2 resize-none`} placeholder="Ex.: Utiliza óleos essenciais e toalhas quentes" />
             </label>
-          </fieldset>
-
-          <fieldset className="space-y-4">
-            <legend className={LEGENDA}>2. Preço e tempo</legend>
             <div className="grid grid-cols-2 gap-3">
               <label className={ROTULO}>
                 Preço (R$) <span className="text-error" aria-hidden="true">*</span>
@@ -409,10 +423,6 @@ export function SupervisorServicosTab({
                 Duração (min) <span className="text-error" aria-hidden="true">*</span>
                 <input required type="number" inputMode="numeric" min="5" step="5" value={newServiceDuration} onChange={e => setNewServiceDuration(e.target.value)} className={CAMPO} placeholder="60" />
               </label>
-              <label className={ROTULO}>
-                Preparo da sala (min)
-                <input type="number" inputMode="numeric" min="0" step="5" value={newServiceTempoHigienizacao} onChange={e => setNewServiceTempoHigienizacao(e.target.value)} className={CAMPO} placeholder="0" />
-              </label>
             </div>
             {Number(newServiceDuration) > 0 && (
               <p className="text-xs text-on-surface-variant">
@@ -420,10 +430,17 @@ export function SupervisorServicosTab({
                 {Number(newServiceTempoHigienizacao) > 0 ? ' (atendimento + preparo).' : '.'}
               </p>
             )}
+            <label className={CAIXA}>
+              <input type="checkbox" className="mt-0.5 h-4 w-4 accent-primary" checked={opcoes.visivelNoTotem} onChange={(e) => mudar({ visivelNoTotem: e.target.checked })} />
+              <span>
+                Aparece no totem de autoatendimento
+                <span className="block text-xs text-on-surface-variant">Desmarcado, só a equipe agenda este serviço.</span>
+              </span>
+            </label>
           </fieldset>
 
           <fieldset className="space-y-3">
-            <legend className={LEGENDA}>3. Quem pode atender</legend>
+            <legend className={LEGENDA}>2. Quem pode atender</legend>
             <label className={ROTULO}>
               Regra
               <select value={serviceEligibilityMode} onChange={(e) => setServiceEligibilityMode(e.target.value as ServiceEligibilityMode)} className={CAMPO}>
@@ -472,6 +489,97 @@ export function SupervisorServicosTab({
               </div>
             )}
           </fieldset>
+
+          <fieldset className="space-y-3">
+            <legend className={LEGENDA}>3. Participação</legend>
+            <div role="radiogroup" aria-label="Quantas pessoas por atendimento" className="grid grid-cols-3 gap-2">
+              {PARTICIPACOES.map((p) => (
+                <button
+                  key={p.valor}
+                  type="button"
+                  role="radio"
+                  aria-checked={participacao === p.valor}
+                  onClick={() => mudar(p.pessoas)}
+                  className={`h-11 rounded-xl text-sm font-bold flex items-center justify-center gap-1.5 border transition-colors ${participacao === p.valor ? 'bg-primary text-on-primary border-primary' : 'bg-surface-container-lowest text-on-surface-variant border-outline-variant/20 hover:border-primary/50'}`}
+                >
+                  <span className="material-symbols-outlined text-[18px]" aria-hidden="true">{p.icone}</span>
+                  {p.rotulo}
+                </button>
+              ))}
+            </div>
+            {participacao !== 'individual' && (
+              <div className="space-y-3 p-3 rounded-xl border border-outline-variant/20 bg-surface-container-lowest">
+                {participacao === 'grupo' ? (
+                  <div className="grid grid-cols-2 gap-3">
+                    <label className={ROTULO}>
+                      Mínimo de pessoas
+                      <input type="number" inputMode="numeric" min="1" max="20" value={opcoes.minPessoas} onChange={(e) => mudar({ minPessoas: pessoas(e.target.value) })} className={CAMPO} />
+                    </label>
+                    <label className={ROTULO}>
+                      Máximo de pessoas
+                      <input type="number" inputMode="numeric" min="1" max="20" value={opcoes.maxPessoas} onChange={(e) => mudar({ maxPessoas: pessoas(e.target.value) })} className={CAMPO} />
+                    </label>
+                  </div>
+                ) : (
+                  <p className="text-xs text-on-surface-variant">Atendimento para 2 pessoas no mesmo horário.</p>
+                )}
+                <fieldset>
+                  <legend className={ROTULO}>Profissionais</legend>
+                  <div className="mt-1 space-y-2">
+                    <label className={CAIXA}>
+                      <input type="radio" name="profissionalPorPessoa" className="mt-0.5 h-4 w-4 accent-primary" checked={opcoes.profissionalPorPessoa} onChange={() => mudar({ profissionalPorPessoa: true })} />
+                      <span>
+                        Um profissional para cada pessoa
+                        <span className="block text-xs text-on-surface-variant">Ex.: massagem a dois. Só há horário quando houver um profissional livre por pessoa.</span>
+                      </span>
+                    </label>
+                    <label className={CAIXA}>
+                      <input type="radio" name="profissionalPorPessoa" className="mt-0.5 h-4 w-4 accent-primary" checked={!opcoes.profissionalPorPessoa} onChange={() => mudar({ profissionalPorPessoa: false })} />
+                      <span>
+                        Um profissional atende todos
+                        <span className="block text-xs text-on-surface-variant">Ex.: ofurô, aula ou atividade em grupo.</span>
+                      </span>
+                    </label>
+                  </div>
+                </fieldset>
+                <label className={CAIXA}>
+                  <input type="checkbox" className="mt-0.5 h-4 w-4 accent-primary" checked={opcoes.precoPorPessoa} onChange={(e) => mudar({ precoPorPessoa: e.target.checked })} />
+                  <span>
+                    Preço por pessoa
+                    <span className="block text-xs text-on-surface-variant">
+                      {opcoes.precoPorPessoa ? 'O preço acima é multiplicado pela quantidade de pessoas.' : 'O preço acima vale para o atendimento inteiro.'}
+                    </span>
+                  </span>
+                </label>
+                <label className={CAIXA}>
+                  <input type="checkbox" className="mt-0.5 h-4 w-4 accent-primary" checked={opcoes.pedirDadosAcompanhantes} onChange={(e) => mudar({ pedirDadosAcompanhantes: e.target.checked })} />
+                  <span>
+                    Pedir nome e contato dos acompanhantes
+                    <span className="block text-xs text-on-surface-variant">Desmarcado, só quem reserva se identifica.</span>
+                  </span>
+                </label>
+              </div>
+            )}
+          </fieldset>
+
+          {/* Aberto sozinho quando o serviço já usa alguma opção avançada, para ela não ficar escondida na edição */}
+          <details key={editingServiceId ?? 'novo'} open={opcoes.usaSala || Number(newServiceTempoHigienizacao) > 0} className="rounded-xl border border-outline-variant/20 bg-surface-container-lowest px-3 py-2">
+            <summary className="cursor-pointer text-sm font-bold text-on-surface py-1">Opções avançadas</summary>
+            <div className="space-y-3 pt-2">
+              <label className={ROTULO}>
+                Preparo / higienização (min)
+                <input type="number" inputMode="numeric" min="0" step="5" value={newServiceTempoHigienizacao} onChange={e => setNewServiceTempoHigienizacao(e.target.value)} className={CAMPO} placeholder="0" />
+                <span className="block mt-1 text-[11px] font-normal text-on-surface-variant">Tempo livre depois do atendimento. Use 0 quando não houver preparo.</span>
+              </label>
+              <label className={CAIXA}>
+                <input type="checkbox" className="mt-0.5 h-4 w-4 accent-primary" checked={opcoes.usaSala} onChange={(e) => mudar({ usaSala: e.target.checked })} />
+                <span>
+                  Exige sala reservada
+                  <span className="block text-xs text-on-surface-variant">Marque para serviços que ocupam uma sala (cabine, consultório). Desmarcado, basta o profissional estar livre.</span>
+                </span>
+              </label>
+            </div>
+          </details>
 
           <div className="flex gap-3">
             {editingServiceId && (

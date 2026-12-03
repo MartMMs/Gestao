@@ -1,5 +1,5 @@
 import React, { useDeferredValue, useMemo, useState } from 'react';
-import { Employee, Service, ServiceEligibilityMode } from '../../../types';
+import { Employee, OPCOES_SERVICO_PADRAO, OpcoesServico, opcoesDoServico, Service, ServiceEligibilityMode } from '../../../types';
 import { useHabilidades } from '../../../api';
 import { useAuth } from '../../../AuthContext';
 import { normalizarTexto } from '@shared/validadores';
@@ -19,7 +19,7 @@ export type ServicePayload = {
   categoria?: string;
   tempoHigienizacaoMin?: number | string;
   comissaoPercentual?: number | string;
-};
+} & Partial<OpcoesServico>;
 
 export const SERVICE_ICONS = ['design_services', 'event_available', 'content_cut', 'medical_services', 'fitness_center', 'spa', 'storefront', 'brush', 'dry_cleaning'];
 
@@ -76,6 +76,7 @@ export function ServicosTab({ services, employees, onAddService, onEditService, 
   const buscaAdiada = useDeferredValue(busca);
   const [f, setF] = useState(VAZIO);
   const [habilidadeIds, setHabilidadeIds] = useState<string[]>([]);
+  const [opcoes, setOpcoes] = useState<OpcoesServico>(OPCOES_SERVICO_PADRAO);
   const campo = <K extends keyof typeof VAZIO>(k: K) => (v: (typeof VAZIO)[K]) => setF((atual) => ({ ...atual, [k]: v }));
   const campoComFuncao = (k: 'cargos' | 'profissionais'): React.Dispatch<React.SetStateAction<string>> =>
     (v) => setF((atual) => ({ ...atual, [k]: typeof v === 'function' ? v(atual[k]) : v }));
@@ -90,7 +91,7 @@ export function ServicosTab({ services, employees, onAddService, onEditService, 
   const availableCargos = useMemo(() => ordenados(employees.map((e) => e.cargo || e.specialty || '')), [employees]);
   const availableProfessionals = useMemo(() => ordenados(employees.filter(atendeNaAgenda).map((e) => e.name || '')), [employees]);
 
-  const cancelServiceEdit = () => { setEditingServiceId(null); setF(VAZIO); setHabilidadeIds([]); };
+  const cancelServiceEdit = () => { setEditingServiceId(null); setF(VAZIO); setHabilidadeIds([]); setOpcoes(OPCOES_SERVICO_PADRAO); };
 
   const handleServiceSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -100,6 +101,7 @@ export function ServicosTab({ services, employees, onAddService, onEditService, 
       cargosPermitidos: f.modo === 'cargo' ? listaDaRegra(f.cargos) : [],
       habilidadeIds: f.modo === 'habilidade' ? habilidadeIds : [],
       profissionaisPermitidos: f.modo === 'profissional' ? listaDaRegra(f.profissionais) : [],
+      ...opcoes,
     };
     try {
       // Os handlers devolvem true ou a mensagem de erro; em erro, o formulário continua preenchido
@@ -124,6 +126,7 @@ export function ServicosTab({ services, employees, onAddService, onEditService, 
       cargos: (srv.cargosPermitidos || []).join(', '), profissionais: (srv.profissionaisPermitidos || []).join(', '),
     });
     setHabilidadeIds(srv.habilidadeIds || []);
+    setOpcoes(opcoesDoServico(srv));
   };
 
   const excluir = async (id: string) => {
@@ -174,6 +177,8 @@ export function ServicosTab({ services, employees, onAddService, onEditService, 
       appendRuleToken={appendRuleToken}
       newServiceDescription={f.descricao}
       setNewServiceDescription={campo('descricao')}
+      opcoes={opcoes}
+      setOpcoes={setOpcoes}
     />
   );
 }

@@ -121,7 +121,29 @@ export interface Service {
   categoria?: string;
   tempoHigienizacaoMin?: number;
   comissaoPercentual?: number;
+  visivelNoTotem?: boolean;
+  usaSala?: boolean;
+  minPessoas?: number;
+  maxPessoas?: number;
+  profissionalPorPessoa?: boolean;
+  precoPorPessoa?: boolean;
+  pedirDadosAcompanhantes?: boolean;
 }
+
+// Participação e sala do serviço (Individual | Casal | Grupo); os padrões são os de um serviço individual sem sala
+export type OpcoesServico = Required<Pick<Service, 'visivelNoTotem' | 'usaSala' | 'minPessoas' | 'maxPessoas' | 'profissionalPorPessoa' | 'precoPorPessoa' | 'pedirDadosAcompanhantes'>>;
+export const OPCOES_SERVICO_PADRAO: OpcoesServico = {
+  visivelNoTotem: true, usaSala: false, minPessoas: 1, maxPessoas: 1, profissionalPorPessoa: false, precoPorPessoa: false, pedirDadosAcompanhantes: true,
+};
+export const opcoesDoServico = (s: Partial<OpcoesServico>): OpcoesServico => ({
+  visivelNoTotem: s.visivelNoTotem ?? OPCOES_SERVICO_PADRAO.visivelNoTotem,
+  usaSala: s.usaSala ?? OPCOES_SERVICO_PADRAO.usaSala,
+  minPessoas: s.minPessoas ?? OPCOES_SERVICO_PADRAO.minPessoas,
+  maxPessoas: s.maxPessoas ?? OPCOES_SERVICO_PADRAO.maxPessoas,
+  profissionalPorPessoa: s.profissionalPorPessoa ?? OPCOES_SERVICO_PADRAO.profissionalPorPessoa,
+  precoPorPessoa: s.precoPorPessoa ?? OPCOES_SERVICO_PADRAO.precoPorPessoa,
+  pedirDadosAcompanhantes: s.pedirDadosAcompanhantes ?? OPCOES_SERVICO_PADRAO.pedirDadosAcompanhantes,
+});
 
 export interface Client {
   id: string;
