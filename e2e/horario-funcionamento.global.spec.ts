@@ -214,6 +214,10 @@ test('tela: supervisão fecha uma data pelo cartão de horário', async ({ page,
   await expect(lista.getByText(data.split('-').reverse().join('/'))).toBeVisible();
   await lista.getByRole('textbox').fill('Inventário');
   await cartao.getByRole('button', { name: /Salvar/ }).click();
+  // Outros testes marcam atendimentos nessa data: o servidor pede confirmação antes de fechar o dia (409), como na tela real
+  const mesmoAssim = cartao.getByRole('button', { name: 'Salvar mesmo assim' });
+  await expect(cartao.getByRole('status').or(mesmoAssim)).toBeVisible();
+  if (await mesmoAssim.isVisible()) await mesmoAssim.click();
   await expect(cartao.getByRole('status')).toContainText('Horário de funcionamento salvo');
   await expect.poll(async () => (await (await request.get(`${apiBase()}/empresa/config`)).json()).diasEspeciais)
     .toEqual([{ data, fechado: true, abertura: null, fechamento: null, motivo: 'Inventário' }]);
@@ -231,16 +235,16 @@ test('edição simultânea: salvar com versão velha dá 409 em vez de apagar a 
   await gravarConfirmando(request, { diasEspeciais: [] });
   const versaoLida = (await (await request.get(`${apiBase()}/empresa/config`)).json()).atualizadoEm as string;
   // Supervisor A salva primeiro, a partir da versão lida
-  const a = await gravar(request, { diasEspeciais: [{ data: proximo(2, 12), fechado: true }], versao: versaoLida });
+  const a = await gravar(request, { diasEspeciais: [{ data: proximo(2, 12), fechado: true }], versao: versaoLida, confirmarForaDoHorario: true });
   expect(a.status(), await a.text()).toBe(200);
   // Supervisor B, com a mesma versão (agora velha), é recusado e a data de A continua lá
-  const b = await gravar(request, { diasEspeciais: [{ data: proximo(4, 12), fechado: true }], versao: versaoLida }, CONTAS.supervisor);
+  const b = await gravar(request, { diasEspeciais: [{ data: proximo(4, 12), fechado: true }], versao: versaoLida, confirmarForaDoHorario: true }, CONTAS.supervisor);
   expect(b.status()).toBe(409);
   expect((await b.json()).code).toBe('CONFIG_DESATUALIZADA');
   const depois = await (await request.get(`${apiBase()}/empresa/config`)).json();
   expect(depois.diasEspeciais.map((d: DiaEspecial) => d.data)).toEqual([proximo(2, 12)]);
   // Com a versão nova, B consegue salvar
-  const b2 = await gravar(request, { diasEspeciais: [{ data: proximo(4, 12), fechado: true }], versao: depois.atualizadoEm }, CONTAS.supervisor);
+  const b2 = await gravar(request, { diasEspeciais: [{ data: proximo(4, 12), fechado: true }], versao: depois.atualizadoEm, confirmarForaDoHorario: true }, CONTAS.supervisor);
   expect(b2.status(), await b2.text()).toBe(200);
   await gravarConfirmando(request, { diasEspeciais: [] });
 });

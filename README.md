@@ -3,98 +3,20 @@
 
 Aplicacao full-stack para gestao de agendamentos, bloqueios, equipe, clientes e servicos.
 
-**Versao atual: 1.1.0-beta.1** (pre-release). Notas completas em [docs/RELEASE_NOTES_1.1.0-beta.1.md](docs/RELEASE_NOTES_1.1.0-beta.1.md).
+**Versao atual: 1.1.0.** Notas completas em [docs/RELEASE_NOTES_1.1.0.md](docs/RELEASE_NOTES_1.1.0.md)
+(versao anterior: [1.1.0-beta.1](docs/RELEASE_NOTES_1.1.0-beta.1.md)).
 
-## Novidades da 1.1.0-beta.1
+## Novidades da 1.1.0
 
-- **Totem em subdominio proprio:** o autoatendimento roda em `autoatendimento.<seu-dominio>` (ou no host definido
-  em `VITE_AUTOATENDIMENTO_HOST`), sem tela de login e sem o codigo do portal da equipe. Como e outra origem, a
-  sessao da equipe nunca fica acessivel no aparelho do totem. Botao "Recomecar" libera a reserva em aberto.
-- **Agenda mais rapida:** cada coluna so redesenha quando os agendamentos daquele profissional mudam; o servidor
-  devolve so o ultimo ano (`GET /agendamentos`, com `?desde=AAAA-MM-DD` validado).
-- **Historico do cliente completo:** busca o periodo todo do cliente (com faltas), ate os 300 atendimentos mais
-  recentes, e grava cada acesso na trilha de auditoria (`AcessoHistoricoCliente`: quem, qual cliente, IP, quando).
-- **Tempo real com escopo:** o aviso `db_updated` informa o que mudou e cada tela recarrega so essas listas.
-  Conexoes sem login (totem/TV) recebem apenas um aviso vazio, e so quando mudam agendamentos ou servicos.
-- **Cargo x funcao de acesso:** o cadastro de profissional separa o *cargo* (rotulo livre, usado nas regras
-  "Somente cargos") da *funcao de acesso* (o que a pessoa pode fazer no sistema).
-- **Correcoes:** `VITE_API_URL`/`VITE_SOCKET_URL` voltam a valer no build de producao; linha vermelha da agenda
-  cobre todas as colunas; painel da TV usa o fuso de Brasilia; mensagens (toasts) nao se apagam umas as outras.
-
-## Mudancas depois da 1.1.0-beta.1 (ainda sem versao)
-
-- **Usuario de acesso (login sem e-mail):** colaboradores e gestores podem entrar com identificador curto (`joao.silva`) alem do e-mail opcional, com unicidade case-insensitive no banco e mesma cota de tentativas de login.
-- **Ficha de anamnese e operacao de balcao (LGPD):** ficha estruturada com exigencia opcional por empresa (`exigirAnamnese`). A recepcao ve o telefone completo (para confirmar presenca/ligar) e pode preencher ou atualizar a ficha no balcao sem visualizar nem apagar o historico clinico anterior; o colaborador ve telefone e CPF mascarados e acessa a ficha dos clientes da sua agenda (proximos 7 dias ou concluidos nos ultimos 30 dias).
-- **Documentos legais integrados:** Termos de Uso e Politica de Privacidade acessiveis na tela de login, no rodape do portal e no totem de autoatendimento.
-- **Sessao em cookie HttpOnly com protecao CSRF:** o token nao fica mais no navegador ao alcance do JavaScript;
-  escritas exigem `X-Requested-With`; logout e inatividade revogam a sessao no servidor.
-- **Agenda:** visoes Dia, Semana e Mes; arrastar o card remarca profissional e horario (com a versao do registro);
-  legenda de cores.
-- **Marcacoes simultaneas:** agenda, totem, escala, trocas de turno, desligamento e clientes gravam com travas por
-  chave (profissional, agendamento, nome, CPF, cliente, sala, escala). Dois pedidos para o mesmo horario: um grava,
-  o outro recebe 409. Espera longa por trava vira 503 com "tente de novo".
-- **Auditoria e numeros:** historico de alteracoes (preco, comissao, cobranca do totem, exigencia e preenchimento de anamnese) para o administrador;
-  dashboard e relatorio usam o mesmo calculo; falta conta o agendado vencido sem baixa.
-- **Privacidade:** comissao escondida de quem nao e supervisor; ficha de cliente excluida nao recebe atendimento
-  nem dados; consentimento versionado no totem; senha provisoria.
-- **Codigo de reserva (`AG-XXXXXX`):** todo agendamento tem um, inclusive os criados pela equipe (aparece no titulo de
-  "Editar Agendamento"). Na Agenda da Recepcao, digite o codigo na busca e tecle Enter: a agenda vai para o dia e abre a reserva.
-- **Sem baixa:** botao "Sem baixa (N)" na Agenda da Recepcao (supervisao e recepcao) lista os atendimentos que ja
-  terminaram e ninguem concluiu nem marcou falta; cada item abre o atendimento para dar baixa.
-- **Folgas por escala:** no 6x1 o servidor aceita uma folga comum por semana (segunda a domingo) ao marcar, trocar ou
-  replicar; so recusa quando a operacao acrescenta folga acima do limite (semana antiga com folga a mais continua
-  editavel). Feriado e ausencias do RH (Ferias, Atestado medico, Afastamento) nao contam. No 5x2 as duas folgas podem
-  cair em quaisquer dias. A Grade avisa antes de gravar.
-- **Horario de trabalho no cadastro:** "Informar horario de trabalho" (entrada e saida) no Criar/Editar Usuario grava
-  `turnoPadrao`; o calendario do RH, a Timeline e a agenda mostram esse horario nos dias de trabalho, sem gravar dia a dia.
-  Sem ele, vale o horario da casa, como antes; um ajuste feito no dia tem prioridade.
-- **Horario de funcionamento configuravel:** cartao "Horario de funcionamento" no Empresa & Segmento (administrador) e
-  no Totem & Autoatendimento (supervisao): abertura, fechamento, ultimo horario para comecar um atendimento e dias de
-  funcionamento. Vale para a agenda da equipe, o totem e a grade da agenda (antes era fixo: 09:00 as 21:00, todos os dias).
-  Alteracoes ficam no historico de auditoria; atendimentos ja marcados nao mudam, mas se algum ficar fora do novo
-  horario o servidor avisa (409) e so grava com confirmacao. A grade cresce para mostrar esses atendimentos.
-  Folga de dia inteiro passa a ser gravada como 00:00-23:59 (a migration converte as que cobriam 09:00-21:00), para
-  continuar valendo quando o horario muda.
-- **Formulario de anamnese configuravel:** botao "Personalizar formulario" ao lado de "Exigir ficha de anamnese" no
-  Empresa & Segmento (admin e supervisao): perguntas Sim/Nao, escolha unica, multipla escolha ou texto livre, visiveis
-  em ambos, so no totem ou so para o profissional, com obrigatorio, dado sensivel (LGPD) e alerta visual por resposta;
-  previa do totem e da equipe, arquivar (nunca apaga) e "Carregar modelo do segmento". Cada ficha preenchida guarda uma
-  copia das perguntas e respostas (renomear ou arquivar depois nao muda a ficha antiga). O totem recebe so a lista
-  branca dos campos dele (`GET /api/autoatendimento/formulario`); o selo de alerta aparece no Perfil Clinico e no
-  atendimento. A ficha antiga continua lida e os campos com correspondencia (gestante, alergia, pressao...) seguem
-  preenchidos.
-- **Ficha nova em todo lugar (formulario configuravel):** cadastro de cliente novo, reserva (cliente novo ou ja
-  cadastrado) e "Atualizar ficha" da lista de clientes usam as mesmas perguntas configuradas; o formulario fixo antigo
-  saiu da tela (a ficha antiga fica so para leitura em "Ficha anterior (legado)"). A ficha vai junto com o cadastro ou
-  a reserva e e gravada na mesma transacao (`respostasFicha` em `POST /api/clientes` e `POST /api/agendamentos`):
-  resposta invalida recusa tudo (400) e nada fica pela metade. O rascunho da reserva guarda as respostas.
-- **Recepcao as cegas (LGPD):** a recepcao so recebe as perguntas "ambos" e "so totem"
-  (`GET /api/formulario-anamnese/recepcao`, sem regras de alerta) e grava sem ler de volta
-  (`POST /api/clientes/:id/fichas/recepcao` responde so `{ id, preenchidoEm }`); `GET /api/clientes/:id/fichas` e
-  `GET /api/formulario-anamnese/equipe` continuam 403 para ela. O alerta e calculado no servidor e aparece para a
-  supervisao e o profissional; no historico a ficha aparece como "Recepcao".
-- **Ficha obrigatoria sem perguntas:** com "Exigir ficha de anamnese" ligado e o formulario sem nenhuma pergunta ativa,
-  a ficha deixa de ser cobrada (tela e API); se so faltar pergunta para a recepcao, a tela pede para a supervisao
-  incluir perguntas "Totem" ou "Ambos". Resposta so com espacos conta como nao respondida em todo lugar.
-- **Confirmacao ao fechar:** todo modal com alteracao nao salva pergunta "Descartar alteracoes?" (janela do sistema, nao
-  o aviso do navegador).
-- **Modulo RH:** abas "Escalas & Alocacao" (Grade de Escalas), "Espelho de Ponto & Banco de Horas" (horas previstas
-  pela escala, normais ate 44h por semana e extras acima disso) e "Ferias & Afastamentos" (registra o periodo como
-  folga com o motivo; protegido contra clique duplo e avisa se o periodo ficar gravado pela metade). Painel
-  "Verificar Conformidade CLT" lista quem tem alerta no mes e "Propor folgas na grade" (proposta, so grava ao confirmar).
-  Supervisores tambem entram na escala; admin e recepcao ficam fora.
-- **Agenda da casa na recepcao:** a recepcao ve a agenda de todos os profissionais (dia, semana e mes), realoca e
-  muda status; nao exclui (cancela, o atendimento fica no historico) e nao cria bloqueio. O servidor confere: DELETE
-  so para supervisao (403) e a troca de profissional fica na auditoria (`agendamento.realocado`).
-- **Painel da TV em subdominio:** `tv.<seu-dominio>` (ou o host de `VITE_TV_HOST`) abre direto no painel de chamada.
-- **Auditoria LGPD:** relatorio "Acessos ao historico de clientes" (quem abriu o historico de qual cliente, IP e quando).
-- **Pagamento e WhatsApp pre-prontos:** adapters HTTP genericos, desligados por padrao (ver "Integracoes" abaixo).
-- **Habilidades cadastradas:** sub-aba "Habilidades" na Equipe (admin e supervisao): criar, renomear, arquivar (avisa
-  quantos servicos ativos usam) e reativar. Servico com a regra "Por habilidade" escolhe habilidades da lista (basta o
-  profissional ter uma); o cadastro do colaborador tambem usa a lista. Chave "Exigir habilidades nos agendamentos" no
-  Empresa & Segmento: **Exigir sempre** (totem e agenda; agenda recusa com 422), **So no totem** (agenda aceita e mostra
-  aviso amarelo) ou **Desligado**. A aba Servicos e a mesma para admin e supervisao. `GET /turnos` passou a ser so da
-  supervisao (recepcao usa `/escala/operacional`).
+- **Acesso e seguranca:** login por usuario curto, sessao em cookie HttpOnly com CSRF, senha provisoria e documentos legais.
+- **Anamnese e LGPD:** ficha com exigencia por empresa, formulario configuravel, recepcao as cegas e dados mascarados por papel.
+- **Agenda:** visoes Dia/Semana/Mes, arrastar para remarcar, codigo `AG-XXXXXX`, "Sem baixa" e horario de funcionamento configuravel.
+- **Concorrencia e tempo real:** travas por chave (inclusive bloqueios) com 409/503 e aviso `db_updated` com escopo.
+- **Escala e RH:** regra de folgas 6x1/5x2, horario de trabalho no cadastro, Modulo RH e habilidades cadastradas.
+- **Auditoria:** tela de acessos ao historico de clientes e historico de alteracoes.
+- **Totem:** catalogo com `visivelNoTotem`, salas opcionais com capacidade, casal e grupo com acompanhantes,
+  identificacao em 2 passos e aviso de ficha condicional no voucher.
+- **Interface:** assinatura `by Kore` e microanimacoes.
 
 > **Antes de subir esta versao:** faca backup do banco e rode `cd backend && npx prisma migrate deploy`
 > (migrations de auditoria, comissao proporcional, troca de senha obrigatoria, consentimento do totem, usuario de acesso,
@@ -311,7 +233,7 @@ npm --prefix backend run seed:ci   # cria admin@serenidade.com, helena e ana com
 npm run test:e2e
 ```
 
-Na 1.1.0-beta.1 a suite passou com 63 testes unitarios e 14/14 testes E2E (Playwright + Postgres 16).
+Na 1.1.0 a suite passou com 354 testes unitarios (+2 de scripts) e 199/199 testes E2E (Playwright + Postgres 16, banco recriado do zero).
 
 ## Execucao pelos scripts
 
@@ -343,6 +265,7 @@ Atalhos locais (`Gestao-*.desktop`, tasks do VS Code) podem ser criados por cada
 ## Documentacao relacionada
 
 - `docs/ATUALIZACAO_ANAMNESE_ACESSO_SEGURANCA.md` - documentacao detalhada da atualizacao de usuario de acesso, ficha de anamnese, LGPD operacional e seguranca
-- `docs/RELEASE_NOTES_1.1.0-beta.1.md` - notas da versao atual
+- `docs/RELEASE_NOTES_1.1.0.md` - notas da versao atual
+- `docs/RELEASE_NOTES_1.1.0-beta.1.md` - notas da versao anterior
 - `docs/BACKLOG_ATIVO.md` - pendencias em aberto
 - `docs/arquivo/` - planos e checklists de fases anteriores (historico; nao refletem a estrutura atual)

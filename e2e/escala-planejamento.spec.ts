@@ -51,12 +51,30 @@ const abrirGrade = async (page: Page, nome: string) => {
 const dia = (page: Page, n: number) => page.getByRole('button', { name: new RegExp(`^${n} de [^.]+\\.`) });
 
 const arrastar = async (page: Page, de: number, ate: number) => {
-  await dia(page, ate).scrollIntoViewIfNeeded(); // caixas medidas na tela: o mouse precisa achar as células
-  const caixas = [];
-  for (let n = de; n <= ate; n += 1) caixas.push((await dia(page, n).boundingBox())!);
-  await page.mouse.move(caixas[0].x + 10, caixas[0].y + 10);
+  // Os avisos flutuantes "Alerta CLT" ficam fixos sobre o canto direito da grade (sexta e sábado): dispensa antes
+  const dispensar = page.getByTitle('Dispensar alerta');
+  while (await dispensar.count()) await dispensar.first().click();
+  // Primeiro dia no meio da tela: quando o intervalo cruza a semana (ex.: 17 num domingo), rolar só até o último
+  // deixava a linha do primeiro sob o cabeçalho fixo e o mouse apertava o cabeçalho (seleção de texto, sem arrasto)
+  await dia(page, de).evaluate((el) => el.scrollIntoView({ block: 'center', behavior: 'instant' }));
+  // Cada célula é medida na hora do movimento, depois de a grade parar de mudar de lugar (dados chegando)
+  const centro = async (n: number) => {
+    let antes = await dia(page, n).boundingBox();
+    for (let i = 0; i < 20; i += 1) {
+      await page.waitForTimeout(100);
+      const agora = await dia(page, n).boundingBox();
+      if (antes && agora && antes.x === agora.x && antes.y === agora.y) break;
+      antes = agora;
+    }
+    return { x: antes!.x + antes!.width / 2, y: antes!.y + antes!.height / 2 };
+  };
+  const inicio = await centro(de);
+  await page.mouse.move(inicio.x, inicio.y);
   await page.mouse.down();
-  for (const caixa of caixas.slice(1)) await page.mouse.move(caixa.x + 10, caixa.y + 10, { steps: 3 });
+  for (let n = de + 1; n <= ate; n += 1) {
+    const ponto = await centro(n);
+    await page.mouse.move(ponto.x, ponto.y, { steps: 3 });
+  }
   await page.mouse.up();
 };
 
@@ -134,7 +152,8 @@ test.describe('Grade de Escalas', () => {
       await dialogo.getByRole('button', { name: 'Fechar' }).click();
       await descartarAlteracoes(page); // "sair sem salvar" do modal
       await expect(dia(page, 15)).toHaveAccessibleName(/Folga/);
-      await expect(dia(page, 17)).not.toHaveAccessibleName(/Folga/);
+      // Tipo do dia logo após a data ("Comercial" = trabalho); "Folga" ainda pode vir depois, como descrição do fim de semana
+      await expect(dia(page, 17)).toHaveAccessibleName(/^17 de [^.]+\. Comercial/);
     } finally {
       if (agendamento) {
         await request.delete(`${apiBase()}/agendamentos/${agendamento.id}`, { headers: admin });
