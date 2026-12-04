@@ -145,13 +145,15 @@ export async function consultarSessaoAutoatendimento(
 }
 
 // Identificação rápida: só diz se há cadastro com este CPF ou telefone (a API nunca devolve dados dele)
-export async function identificarClienteTotem(documento: string): Promise<{ encontrado: boolean }> {
+// limite: o dispositivo passou do limite de consultas (429); a tela segue com o formulário completo
+export async function identificarClienteTotem(documento: string): Promise<{ encontrado: boolean; limite?: boolean }> {
   const res = await fetchTotem(`${getBaseUrl()}/identificar`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ documento }),
   });
   const data = await res.json().catch(() => ({}));
+  if (res.status === 429) return { encontrado: false, limite: true };
   if (!res.ok) throw new Error(data.erro || 'Não foi possível consultar o cadastro agora. Preencha seus dados para continuar.');
   return data;
 }

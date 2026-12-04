@@ -6,6 +6,7 @@ import { EMAIL_REGEX, USUARIO_REGEX } from '@shared/validadores';
 
 // Importando a imagem local novamente
 import bgImage from '../assets/login-fundo.jpg';
+import { ByKoreBadge } from './ByKoreBadge';
 
 interface LoginViewProps {
   onLogin: (login: string, pass: string, opcoes?: OpcoesLogin) => Promise<void>;
@@ -199,6 +200,7 @@ export function LoginView({
           <p className="mt-6 text-center text-[11px] text-on-surface-variant">
             <LinksDocumentosLegais className="justify-center" />
           </p>
+          <div className="mt-4 flex justify-center"><ByKoreBadge /></div>
         </motion.div>
       </div>
     </div>

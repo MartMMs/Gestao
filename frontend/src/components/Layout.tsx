@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { Role } from '../types';
 import { motion, AnimatePresence } from 'motion/react';
 import { LinksDocumentosLegais } from './DocumentosLegais';
+import { ByKoreBadge } from './ByKoreBadge';
 
 interface LayoutProps {
   children: React.ReactNode;
@@ -121,6 +122,7 @@ export function Layout({ children, userName, userRole, activeView, onViewChange,
         <div className="flex flex-wrap items-center justify-center gap-x-10 gap-y-3">
           <LinksDocumentosLegais />
           <span className="text-on-surface-variant">Uso Exclusivo para Colaboradores</span>
+          <ByKoreBadge />
         </div>
       </footer>
     </div>

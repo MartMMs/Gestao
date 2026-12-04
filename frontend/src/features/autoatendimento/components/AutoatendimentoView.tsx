@@ -16,6 +16,7 @@ import { StepIdentification, limparRascunhoIdentificacao } from './StepIdentific
 import { StepCheckout } from './StepCheckout';
 import { StepSuccessVoucher } from './StepSuccessVoucher';
 import { useModal } from '../../../hooks/useModal';
+import { ByKoreBadge } from '../../../components/ByKoreBadge';
 
 // Sem toque nesse tempo, o totem recomeça (o voucher, com dados do cliente, sai da tela antes)
 const TEMPO_INATIVIDADE_MS = 2 * 60_000;
@@ -265,7 +266,7 @@ export function AutoatendimentoView({ onExitToPortal }: AutoatendimentoViewProps
   }, [currentStep]);
 
   return (
-    <div className="w-full max-w-5xl mx-auto px-4 py-6 sm:py-8 space-y-6">
+    <div className="totem-toque w-full max-w-5xl mx-auto px-4 py-6 sm:py-8 space-y-6">
       {/* Barra de Cabeçalho / Branding e Botão Voltar ao Portal */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-outline-variant/15">
         <div className="flex items-center gap-3 min-w-0">
@@ -490,6 +491,8 @@ export function AutoatendimentoView({ onExitToPortal }: AutoatendimentoViewProps
         )}
       </div>
       )}
+
+      <div className="flex justify-end"><ByKoreBadge /></div>
 
       {/* Modal de Tempo Expirado */}
       {showExpiredModal && (

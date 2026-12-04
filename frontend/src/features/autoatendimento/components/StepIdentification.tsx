@@ -94,7 +94,8 @@ export function StepIdentification({ reservation, nomeEmpresa, segmento, whatsap
     setConsultando(true);
     setErroDocumento(null);
     try {
-      const { encontrado } = await identificarClienteTotem(digitosDocumento);
+      const { encontrado, limite } = await identificarClienteTotem(digitosDocumento);
+      setAvisoLimite(Boolean(limite));
       if (!encontrado) {
         // Cliente nova: o que já foi digitado não precisa ser digitado de novo
         if (documentoEhCpf) setCpf(formatCpf(digitosDocumento));
@@ -107,6 +108,7 @@ export function StepIdentification({ reservation, nomeEmpresa, segmento, whatsap
       setConsultando(false);
     }
   };
+  const [avisoLimite, setAvisoLimite] = useState(false);
   const usarOutroDocumento = () => { setFase('documento'); setDocumento(''); setErroDocumento(null); };
 
   const [erros, setErros] = useState<{ nome?: string; telefone?: string; cpf?: string; consentimento?: string; ficha?: string; acompanhantes?: string }>({});
@@ -241,6 +243,7 @@ export function StepIdentification({ reservation, nomeEmpresa, segmento, whatsap
 
       {fase === 'novo' && (
       <>
+      {avisoLimite && <p role="status" className="text-xs text-on-surface-variant">Não conseguimos consultar seu cadastro agora. Preencha seus dados abaixo para continuar.</p>}
       <button type="button" onClick={usarOutroDocumento} className="text-xs font-bold text-primary underline">Usar outro CPF/telefone</button>
       {/* Dados de Contato */}
       <div className="bg-surface-container-lowest border border-outline-variant/25 rounded-2xl p-5 sm:p-6 shadow-sm space-y-4">

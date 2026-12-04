@@ -156,3 +156,14 @@ html:not(.icones-ok) .material-symbols-outlined {
   --color-primary-container: color-mix(in oklab, var(--brand) 45%, black);
   --color-on-primary-container: color-mix(in oklab, var(--brand) 20%, white);
 }
+
+/* Microanimações: clique nos botões do totem e abertura de janelas (150–200 ms; desligadas com movimento reduzido) */
+.totem-toque button { transition: transform 150ms ease-out; }
+.totem-toque button:not(:disabled):active { transform: scale(0.98); }
+@keyframes abrir-janela { from { opacity: 0; transform: scale(0.97); } to { opacity: 1; transform: scale(1); } }
+[role='dialog'], [role='alertdialog'] { animation: abrir-janela 180ms ease-out; }
+@media (prefers-reduced-motion: reduce) {
+  .totem-toque button { transition: none; }
+  .totem-toque button:not(:disabled):active { transform: none; }
+  [role='dialog'], [role='alertdialog'] { animation: none; }
+}
