@@ -39,6 +39,10 @@ export type Funcionamento = {
   abertura: string; fechamento: string; limite: string | null; dias: number[]; especiais: DiaEspecial[];
   // Modo solo: "Meu Horário" (um item por dia da semana, 0 = domingo) e almoço trocado numa data. Fora dele: null/[]
   semana?: HorarioDoDia[] | null; almocos?: AlmocoDoDia[];
+  // Último encaixe: true deixa o atendimento terminar depois do fechamento (o início continua antes dele)
+  passarFechamento?: boolean;
+  // Antecedência mínima do link público (min): o totem não oferece horários antes de agora + isto
+  antecedenciaMin?: number;
 };
 /** Um dia do Meu Horário: expediente e, se houver, a pausa para almoço */
 export type HorarioDoDia = { aberto: boolean; inicio: string; fim: string; almocoInicio: string | null; almocoFim: string | null };
@@ -52,6 +56,7 @@ export const LIMITE_MOTIVO_PUBLICO = 160;
 export type DiaEspecial = { data: string; fechado: boolean; abertura: string | null; fechamento: string | null; motivo: string | null };
 export const FUNCIONAMENTO_PADRAO: Funcionamento = {
   abertura: '09:00', fechamento: '21:00', limite: null, dias: [0, 1, 2, 3, 4, 5, 6], especiais: [], semana: null, almocos: [],
+  passarFechamento: false, antecedenciaMin: 0,
 };
 export const MAX_ALMOCOS_DO_DIA = 60;
 
@@ -139,6 +144,7 @@ export const diaNoPlural = (semana: number) => `${semana === 0 || semana === 6 ?
 export const lerFuncionamento = (cfg?: {
   horaAbertura?: string | null; horaFechamento?: string | null; horaLimiteAgendamento?: string | null; diasFuncionamento?: number[] | null;
   diasEspeciais?: unknown; modoSolo?: boolean | null; meuHorario?: unknown; almocosDoDia?: unknown;
+  permitirPassarFechamento?: boolean | null; antecedenciaMinimaMinutos?: number | null;
 } | null): Funcionamento => {
   const base = lerFuncionamentoSemanal(cfg);
   if (cfg?.modoSolo !== true) return base;
@@ -183,6 +189,8 @@ const lerFuncionamentoSemanal = (cfg?: Parameters<typeof lerFuncionamento>[0]): 
     : [],
   semana: null,
   almocos: [],
+  passarFechamento: cfg?.permitirPassarFechamento === true,
+  antecedenciaMin: Number.isInteger(cfg?.antecedenciaMinimaMinutos) && cfg!.antecedenciaMinimaMinutos! > 0 ? cfg!.antecedenciaMinimaMinutos! : 0,
 });
 
 // Lê um dia especial vindo do banco ou do corpo da requisição (só os campos conhecidos); null se não for objeto
@@ -371,7 +379,9 @@ export const validarHorarioAgendamento = (
   data: string,
   horario: string,
   duracaoMin: number,
-  { agora, intervaloMin = INTERVALO_AGENDAMENTO_MIN, funcionamento: semanal = FUNCIONAMENTO_PADRAO }: { agora?: Date; intervaloMin?: number; funcionamento?: Funcionamento } = {},
+  { agora, intervaloMin = INTERVALO_AGENDAMENTO_MIN, funcionamento: semanal = FUNCIONAMENTO_PADRAO, comAntecedencia = false }:
+    // comAntecedencia: link público (a equipe encaixa a qualquer momento)
+    { agora?: Date; intervaloMin?: number; funcionamento?: Funcionamento; comAntecedencia?: boolean } = {},
 ): string | null => {
   if (!dataValida(data) || !horarioValido(horario)) return 'Data ou horário inválido.';
   if (!Number.isFinite(duracaoMin) || duracaoMin <= 0) return 'Duração do atendimento inválida.';
@@ -390,7 +400,7 @@ export const validarHorarioAgendamento = (
   if (inicio % intervaloMin !== 0) {
     return `Os horários devem ser múltiplos de ${intervaloMin} minutos (ex.: 10:00, ${minutosParaHorario(10 * 60 + intervaloMin)}).`;
   }
-  if (inicio + duracaoMin > fecha) {
+  if (!semanal.passarFechamento && inicio + duracaoMin > fecha) {
     return `Este agendamento termina depois do fechamento (${f.fechamento}). Escolha um horário mais cedo.`;
   }
   const almoco = almocoNoHorario(semanal, data, horario, duracaoMin);
@@ -399,6 +409,11 @@ export const validarHorarioAgendamento = (
     const atual = partesNoFuso(agora);
     if (data < atual.data || (data === atual.data && inicio < atual.minutos)) {
       return 'Não é possível agendar em um horário que já passou.';
+    }
+    const antecedencia = comAntecedencia ? semanal.antecedenciaMin ?? 0 : 0;
+    if (antecedencia > 0 && instanteNoFuso(data, horario).getTime() < agora.getTime() + antecedencia * 60_000) {
+      const texto = antecedencia % 60 === 0 ? `${antecedencia / 60} h` : `${antecedencia} min`;
+      return `Agendamentos online precisam de pelo menos ${texto} de antecedência. Escolha um horário mais tarde.`;
     }
   }
   return null;

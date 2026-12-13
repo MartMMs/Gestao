@@ -83,6 +83,8 @@ if [ ! -f "$APP/.env" ]; then
   # Pela entrada padrão, não na linha de comando: a senha não aparece no "ps" (é hexadecimal, sem aspas a escapar)
   printf "%s ROLE %s WITH LOGIN PASSWORD '%s';\n" "$acao" "$BANCO" "$SENHA_BANCO" | sudo -u postgres psql -q -v ON_ERROR_STOP=1 >/dev/null
 fi
+# Dona das tabelas: o RLS da multiempresa (FORCE) vale até para ela. BYPASSRLS = migrações e, até a Fase B, a própria API
+sudo -u postgres psql -q -v ON_ERROR_STOP=1 -c "ALTER ROLE \"$BANCO\" BYPASSRLS;" >/dev/null
 [ "$(sudo -u postgres psql -tAc "SELECT 1 FROM pg_database WHERE datname = '$BANCO'")" = 1 ] \
   || sudo -u postgres createdb --owner="$BANCO" "$BANCO"
 

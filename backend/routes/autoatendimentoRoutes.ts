@@ -323,10 +323,12 @@ export function createAutoatendimentoRouter(eventos: Eventos) {
 
       // Primeiro horário alinhado aos 30 min do totem (abertura 08:15 começa em 08:30; sem isso nenhum horário passaria)
       const primeiroHorario = Math.ceil(horarioParaMinutos(horarioDoDia.abertura) / INTERVALO_SLOT_TOTEM_MIN) * INTERVALO_SLOT_TOTEM_MIN;
-      for (let inicio = primeiroHorario; inicio + resumo.duracaoTotalSlot <= horarioParaMinutos(horarioDoDia.fechamento); inicio += INTERVALO_SLOT_TOTEM_MIN) {
+      // Último encaixe: sem permissão, o atendimento inteiro cabe antes do fechamento; com ela, basta começar antes
+      const ultimoInicio = horarioParaMinutos(horarioDoDia.fechamento) - (funcionamento.passarFechamento ? 1 : resumo.duracaoTotalSlot);
+      for (let inicio = primeiroHorario; inicio <= ultimoInicio; inicio += INTERVALO_SLOT_TOTEM_MIN) {
         const horario = minutosParaHorario(inicio);
         // Horários que já passaram não são oferecidos
-        if (validarHorarioAgendamento(data, horario, resumo.duracaoTotalSlot, { agora, intervaloMin: INTERVALO_SLOT_TOTEM_MIN, funcionamento })) continue;
+        if (validarHorarioAgendamento(data, horario, resumo.duracaoTotalSlot, { agora, intervaloMin: INTERVALO_SLOT_TOTEM_MIN, funcionamento, comAntecedencia: true })) continue;
         const fim = inicio + resumo.duracaoTotalSlot;
         const blocos = blocosDoIntervalo(inicio, fim);
 
@@ -428,6 +430,7 @@ export function createAutoatendimentoRouter(eventos: Eventos) {
         agora: new Date(),
         intervaloMin: INTERVALO_SLOT_TOTEM_MIN,
         funcionamento: funcionamentoReserva,
+        comAntecedencia: true,
       });
       // Dia fechado e almoço são conflito com a agenda (409), não pedido malformado
       const conflito = !abreNaData(funcionamentoReserva, data) || almocoNoHorario(funcionamentoReserva, data, horario, resumo.duracaoTotalSlot);

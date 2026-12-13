@@ -1,3 +1,4 @@
+import { lerAlmocos, partesNoFuso } from '../../shared/agenda';
 import type { ConfiguracaoEmpresa } from '@prisma/client';
 import { prisma } from '../db';
 import { config as ambiente } from '../env';
@@ -46,7 +47,7 @@ const CAMPOS_EMPRESA_PUBLICOS = [
   'telefoneContato', 'emailContato', 'endereco', 'corTemaPrimaria', 'usarComissao', 'exigirAnamnese', 'exigenciaHabilidades', 'horaAbertura',
   'horaFechamento', 'horaLimiteAgendamento', 'diasFuncionamento', 'diasEspeciais',
   // Horário de atendimento (expediente e almoço) é o que o totem e a grade precisam para oferecer horários: público
-  'modoSolo', 'meuHorario', 'almocosDoDia', 'atualizadoEm',
+  'modoSolo', 'meuHorario', 'almocosDoDia', 'antecedenciaMinimaMinutos', 'permitirPassarFechamento', 'atualizadoEm',
 ] as const satisfies readonly (keyof ConfiguracaoEmpresa)[];
 
 export type EmpresaPublica = Pick<ConfiguracaoEmpresa, (typeof CAMPOS_EMPRESA_PUBLICOS)[number]> & { whatsappAtivo: boolean };
@@ -55,6 +56,8 @@ export const empresaPublica = (empresa: ConfiguracaoEmpresa): EmpresaPublica => 
   ...(Object.fromEntries(CAMPOS_EMPRESA_PUBLICOS.map((campo) => [campo, empresa[campo]])) as Pick<ConfiguracaoEmpresa, (typeof CAMPOS_EMPRESA_PUBLICOS)[number]>),
   // Confirmação da reserva pelo WhatsApp só sai com o provedor HTTP configurado (communicationService)
   whatsappAtivo: Boolean(ambiente.whatsappUrl),
+  // Almoço de datas que já passaram não muda nada: só de hoje em diante
+  almocosDoDia: lerAlmocos(empresa.almocosDoDia).filter((a) => a.data >= partesNoFuso(new Date()).data),
 });
 
 export const getAutoatendimentoConfig = () => prisma.configuracaoAutoatendimento.upsert({

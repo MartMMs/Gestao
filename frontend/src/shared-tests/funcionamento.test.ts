@@ -7,7 +7,7 @@ const v = (data: string, horario: string, duracao = 60, f: Funcionamento = casa)
 
 describe('horário de funcionamento', () => {
   it('sem config vale o padrão de antes (09:00 às 21:00, todos os dias)', () => {
-    expect(lerFuncionamento(null)).toEqual({ abertura: '09:00', fechamento: '21:00', limite: null, dias: [0, 1, 2, 3, 4, 5, 6], especiais: [], semana: null, almocos: [] });
+    expect(lerFuncionamento(null)).toEqual({ abertura: '09:00', fechamento: '21:00', limite: null, dias: [0, 1, 2, 3, 4, 5, 6], especiais: [], semana: null, almocos: [], passarFechamento: false, antecedenciaMin: 0 });
     expect(validarHorarioAgendamento('2027-03-07', '09:00', 60)).toBeNull();
     expect(validarHorarioAgendamento('2027-03-01', '08:45', 60)).toMatch(/entre 09:00 e 21:00/);
   });

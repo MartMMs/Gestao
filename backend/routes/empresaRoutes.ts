@@ -101,7 +101,7 @@ const CAMPOS_EMPRESA = [
 
 // Campos validados do PUT; os do horário com o tipo certo (o PUT monta o horário novo sem conversões)
 type DadosEmpresa = {
-  [campo: string]: string | boolean | number[] | DiaEspecial[] | HorarioDoDia[] | AlmocoDoDia[] | null | undefined;
+  [campo: string]: string | boolean | number | number[] | DiaEspecial[] | HorarioDoDia[] | AlmocoDoDia[] | null | undefined;
   diasEspeciais?: DiaEspecial[];
   modoSolo?: boolean;
   meuHorario?: HorarioDoDia[];
@@ -139,6 +139,16 @@ const validarConfigEmpresa = (body: Record<string, unknown>): { erro: string; da
     // Data que já passou não vale mais nada: sai ao salvar, senão a lista cresce até travar no limite
     const hoje = partesNoFuso(new Date()).data;
     dados.diasEspeciais = (especiais as DiaEspecial[]).filter((d) => !(dataValida(d.data) && d.data < hoje)).sort((a, b) => a.data.localeCompare(b.data));
+  }
+  if (body.antecedenciaMinimaMinutos !== undefined) {
+    const v = body.antecedenciaMinimaMinutos;
+    // Até 7 dias, de 15 em 15 min (os atalhos da tela são 0, 30, 60 e 120)
+    if (!Number.isInteger(v) || (v as number) < 0 || (v as number) > 10080 || (v as number) % 15 !== 0) return { erro: 'Antecedência mínima inválida (minutos, de 15 em 15, até 7 dias).' };
+    dados.antecedenciaMinimaMinutos = v as number;
+  }
+  if (body.permitirPassarFechamento !== undefined) {
+    if (typeof body.permitirPassarFechamento !== 'boolean') return { erro: 'Campo permitirPassarFechamento inválido.' };
+    dados.permitirPassarFechamento = body.permitirPassarFechamento;
   }
   if (body.modoSolo !== undefined) {
     if (typeof body.modoSolo !== 'boolean') return { erro: 'Campo modoSolo inválido.' };
@@ -546,7 +556,7 @@ export function createEmpresaRouter(eventos: Eventos) {
       // Ligar ou desligar a ficha obrigatória muda quem consegue agendar: fica no histórico (só registra se mudou)
       await registrarAuditoria(req, { acao: 'empresa.habilidades', alvo: 'Exigir habilidades nos agendamentos', antes: atual, depois: configAtualizada, campos: ['exigenciaHabilidades'] });
       await registrarAuditoria(req, { acao: 'empresa.modo_solo', alvo: 'Modo Solo', antes: atual, depois: configAtualizada, campos: ['modoSolo'] });
-      await registrarAuditoria(req, { acao: 'empresa.meu_horario', alvo: 'Meu Horário e almoço', antes: atual, depois: configAtualizada, campos: ['meuHorario', 'almocosDoDia'] });
+      await registrarAuditoria(req, { acao: 'empresa.meu_horario', alvo: 'Meu Horário e almoço', antes: atual, depois: configAtualizada, campos: ['meuHorario', 'almocosDoDia', 'antecedenciaMinimaMinutos', 'permitirPassarFechamento'] });
       await registrarAuditoria(req, { acao: 'empresa.anamnese', alvo: 'Ficha de anamnese obrigatória', antes: atual, depois: configAtualizada, campos: ['exigirAnamnese'] });
       // Só o evento da config: notificarMudanca() sem escopo fazia todas as telas baixarem todas as listas de uma vez
       // (agenda, clientes, equipe...) e travava Clientes e Relatórios. Nenhuma lista de ESCOPOS_MUDANCA muda com a

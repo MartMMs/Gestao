@@ -90,6 +90,8 @@ const CAMPO_ROTULO: Record<string, string> = {
   modoSolo: 'Modo Solo',
   meuHorario: 'Meu Horário',
   almocosDoDia: 'almoço do dia',
+  antecedenciaMinimaMinutos: 'antecedência mínima (min)',
+  permitirPassarFechamento: 'último encaixe pode passar do fechamento',
   conectado: 'conectado',
   quantidade: 'modelos configurados',
   pedeConfirmacao: 'pedir confirmação',

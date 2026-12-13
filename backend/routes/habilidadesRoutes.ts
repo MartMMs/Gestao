@@ -36,7 +36,7 @@ export function createHabilidadesRouter(notificar: Notificar) {
   router.post('/habilidades', verificarSupervisorToken, async (req, res) => {
     try {
       const nome = lerNome(req.body?.nome);
-      if (await prisma.habilidade.findUnique({ where: { nomeNormalizado: chaveHabilidade(nome) } })) {
+      if (await prisma.habilidade.findFirst({ where: { nomeNormalizado: chaveHabilidade(nome) } })) {
         return res.status(409).json({ erro: ERRO_DUPLICADA });
       }
       const habilidade = await prisma.habilidade.create({ data: { nome, nomeNormalizado: chaveHabilidade(nome) } });
@@ -59,7 +59,7 @@ export function createHabilidadesRouter(notificar: Notificar) {
         return res.status(400).json({ erro: 'Para arquivar, use "Arquivar" (PATCH /habilidades/:id/arquivar).' });
       }
       const ativa = req.body?.ativa === true ? true : anterior.ativa;
-      const dona = await prisma.habilidade.findUnique({ where: { nomeNormalizado: chaveHabilidade(nome) } });
+      const dona = await prisma.habilidade.findFirst({ where: { nomeNormalizado: chaveHabilidade(nome) } });
       if (dona && dona.id !== anterior.id) return res.status(409).json({ erro: ERRO_DUPLICADA });
       const habilidade = await prisma.habilidade.update({ where: { id: anterior.id }, data: { nome, nomeNormalizado: chaveHabilidade(nome), ativa } });
       await registrarAuditoria(req, {

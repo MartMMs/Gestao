@@ -1,3 +1,4 @@
+import { EMPRESA_PADRAO_ID } from '../lib/tenant';
 import { Router } from 'express';
 import { prisma } from '../db';
 import { getUsuario, usuarioEhSupervisor, usuarioGerenciaAgenda, verificarSupervisorToken, verificarToken } from '../auth';
@@ -123,7 +124,8 @@ export function createFormularioRouter(notificar: Notificar, notificarFormulario
         await tx.campoFormulario.updateMany({ where: { ativa: true }, data: { ativa: false, versao: nova } });
         for (const [ordem, campo] of preset.entries()) {
           await tx.campoFormulario.upsert({
-            where: { chave: campo.chave },
+            // shortcut: empresa padrão fixa até a Fase B trazer o empresaId da sessão
+            where: { empresaId_chave: { empresaId: EMPRESA_PADRAO_ID, chave: campo.chave } },
             update: { ...campo, ordem, ativa: true, versao: nova },
             create: { ...campo, ordem, ativa: true, versao: nova },
           });

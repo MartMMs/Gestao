@@ -51,7 +51,15 @@ const inteiroPositivo = (valor: string | undefined, padrao: number) => {
 };
 
 // Configuração lida uma vez; o restante do servidor usa este objeto em vez de process.env
+// Duas conexões: DATABASE_URL (migrações e Super Admin; pode passar pelo RLS) e DATABASE_APP_URL (role kore_app,
+// NOBYPASSRLS: o RLS isola as empresas). Sem a segunda em dev, usa a primeira e avisa: o isolamento fica só no código
+const databaseAppUrl = process.env.DATABASE_APP_URL || process.env.DATABASE_URL || '';
+if (!process.env.DATABASE_APP_URL && process.env.NODE_ENV !== 'test') {
+  console.warn('[env] DATABASE_APP_URL não definida: usando DATABASE_URL (o RLS não isola se essa role for superusuário ou BYPASSRLS).');
+}
+
 export const config = {
+  databaseAppUrl,
   producao,
   porta: Number(process.env.PORT) || 3333,
   corsOrigins: (process.env.CORS_ORIGINS || '').split(',').map((o) => o.trim()).filter(Boolean),
