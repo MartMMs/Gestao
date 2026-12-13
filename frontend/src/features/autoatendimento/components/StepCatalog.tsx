@@ -88,14 +88,14 @@ export function StepCatalog({
   return (
     <div className="space-y-6">
       <div className="text-center max-w-xl mx-auto space-y-2">
-        <span className="text-xs font-bold tracking-[0.2em] uppercase text-primary bg-primary/10 px-3 py-1 rounded-full">
+        <span className="inline-block max-w-full text-center text-xs font-bold tracking-[0.2em] uppercase text-primary bg-primary/10 px-3 py-1 rounded-2xl">
           Etapa 1 de 4 · Escolha: {termoServico}
         </span>
         <h2 className="text-2xl sm:text-3xl font-headline text-primary">
-          Catálogo de {termoServico}
+          Catálogo
         </h2>
         <p className="text-sm text-on-surface-variant font-body">
-          {empresa?.slogan || 'Selecione um ou mais produtos ou serviços para agendar seu horário com praticidade.'}
+          Faça sua escolha para sua nova experiência
         </p>
       </div>
 

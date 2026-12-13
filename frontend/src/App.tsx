@@ -21,7 +21,7 @@ import {
   useTurnoSwapRequests, useAddTurnoSwapRequest, useUpdateTurnoSwapRequestStatus,
   useSaveScaleOverride, useSwapScaleDays, useReplicateScaleDays,
   useCompanyConfig,
-  isApiError,
+  isApiError, duranteTrocaDeCredencial,
   type ScaleOverridePayload, type ScaleSwapPayload, type ScaleReplicatePayload,
 } from './api'; // Importando os novos hooks
 
@@ -411,10 +411,13 @@ export default function App() {
   };
 
   const handleEditEmployee = async (id: string, employee: EmployeeUpdate) => {
-    const resposta = await editEmployee({ id, ...employee });
-    // Trocou o próprio usuário/e-mail: a API mandou uma sessão nova (cookie já gravado); esta aba passa a usá-la
-    if (resposta?.sessao) concluirTrocaDeSenha(resposta.sessao);
-    return resposta;
+    const editar = async () => {
+      const resposta = await editEmployee({ id, ...employee });
+      // Trocou o próprio usuário/e-mail: a API mandou uma sessão nova (cookie já gravado); esta aba passa a usá-la
+      if (resposta?.sessao) concluirTrocaDeSenha(resposta.sessao);
+      return resposta;
+    };
+    return employee.senhaAtual ? duranteTrocaDeCredencial(editar) : editar();
   };
 
   const handleAddService = async (service: ServicePayload): Promise<boolean | string> => {

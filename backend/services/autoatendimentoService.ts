@@ -349,7 +349,10 @@ type SessaoReserva = Pick<SessaoReservaTotem, 'servicoIds' | 'data' | 'horario' 
 // cadastro novo); sem cadastro, cria um com nome e CPF. Nome já usado por outra pessoa ganha sufixo interno, como no titular
 const clienteDoAcompanhante = async (tx: Prisma.TransactionClient, acompanhante: Acompanhante, ocupados: Set<string>) => {
   await travarChave(tx, `cpf:${acompanhante.cpf}`);
-  const existente = await tx.cliente.findFirst({ where: { removidoEm: null, cpf: { in: [acompanhante.cpf, cpfFormatado(acompanhante.cpf)] } }, select: { id: true } });
+  // Só reaproveita quando o nome também confere: o CPF digitado por outra pessoa não liga o cadastro de alguém a um
+  // atendimento que ela não marcou (nome diferente ganha um cadastro à parte, como o titular)
+  const mesmoCpf = await tx.cliente.findMany({ where: { removidoEm: null, cpf: { in: [acompanhante.cpf, cpfFormatado(acompanhante.cpf)] } }, select: { id: true, nome: true } });
+  const existente = mesmoCpf.find((c) => normalizarNome(semSufixoDoTotem(c.nome)) === normalizarNome(acompanhante.nome));
   if (existente) return existente.id;
   const base = acompanhante.nome.slice(0, 95).trimEnd();
   let nome = acompanhante.nome;
@@ -415,7 +418,7 @@ export const criarAgendamentoTotem = async (
     if (cliente.documento) {
       // Identificação rápida: o cadastro é relido aqui (a tela só soube que existe); sumiu ou ficou ambíguo, a pessoa preenche os dados
       existente = (await clienteDoDocumento(tx, cliente.documento)) ?? undefined;
-      if (!existente) throw new HttpError(409, 'Não encontramos o cadastro deste CPF ou telefone. Toque em "Usar outro CPF/telefone" e preencha seus dados.');
+      if (!existente) throw new HttpError(409, 'Não encontramos o cadastro deste CPF ou telefone e o horário foi liberado. Escolha o horário de novo e preencha seus dados.', 'documento-nao-encontrado');
     } else {
       // Antes da busca por telefone: o mesmo envio repetido (duas abas, nova tentativa) acha o cadastro do primeiro
       for (const n of [...new Set(nomesAceitos)].sort()) await travarNomeCliente(tx, n);

@@ -49,6 +49,8 @@ import {
   lerFuncionamento,
   funcionamentoNaData,
   abreNaData,
+  almocoNoHorario,
+  avisosDeFechamento,
   mensagemCasaFechada,
   diaNoPlural,
   INTERVALO_SLOT_TOTEM_MIN,
@@ -62,7 +64,7 @@ import {
   partesNoFuso,
   validarHorarioAgendamento,
 } from '../../shared/agenda';
-import { apenasDigitos, normalizarTelefone, semSufixoDoTotem } from '../../shared/validadores';
+import { apenasDigitos, cpfValido, normalizarTelefone, semSufixoDoTotem } from '../../shared/validadores';
 import { ESCOPOS } from '../../shared/escopos';
 import { formularioPublico } from '../../shared/formularioAnamnese';
 import { listarCampos } from '../services/formularioService';
@@ -77,8 +79,8 @@ const MAX_RESERVAS_POR_IP = ambiente.totemMaxReservasPorIp;
 const MAX_REQUISICOES_POR_MINUTO = ambiente.totemMaxRequisicoesPorMinuto;
 const JANELA_RESERVAS_SEGUNDOS = 10 * 60;
 // Consultas de "já tenho cadastro?" por IP na janela de reservas: o bastante para errar a digitação algumas vezes,
-// pouco para varrer telefones ou CPFs
-const MAX_IDENTIFICACOES_POR_IP = 10;
+// pouco para varrer telefones ou CPFs. Totem físico (todos no mesmo IP) aumenta via TOTEM_MAX_IDENTIFICACOES_POR_IP
+const MAX_IDENTIFICACOES_POR_IP = ambiente.totemMaxIdentificacoesPorIp;
 const MAX_RESERVAS_POR_IP_DIA = ambiente.totemMaxReservasPorIpDia;
 const MAX_CONFIRMACOES_POR_TELEFONE = ambiente.totemMaxConfirmacoesPorTelefone;
 // Só vai para o front quando a verificação está ligada no servidor (as duas chaves definidas)
@@ -175,7 +177,19 @@ export function createAutoatendimentoRouter(eventos: Eventos) {
 
   router.get('/config', async (_req, res) => {
     try {
-      res.json({ ...comDisponibilidadePagamento(await getAutoatendimentoConfig()), ...(TURNSTILE_SITE_KEY ? { turnstileSiteKey: TURNSTILE_SITE_KEY } : {}) });
+      const empresa = await getEmpresaConfig();
+      // Modo solo: só id e nome de quem atende (o totem pula a escolha de profissional)
+      const profissionalUnico = empresa.modoSolo
+        ? await prisma.colaborador.findFirst({ where: { ativo: true, papel: { in: PAPEIS_ATENDIMENTO } }, select: { id: true, nome: true }, orderBy: { nome: 'asc' } })
+        : null;
+      res.json({
+        ...comDisponibilidadePagamento(await getAutoatendimentoConfig()),
+        ...(TURNSTILE_SITE_KEY ? { turnstileSiteKey: TURNSTILE_SITE_KEY } : {}),
+        modoSolo: empresa.modoSolo,
+        profissionalUnico,
+        // Só datas e o aviso público (texto puro): nada de clientes nem anotações internas
+        avisosFechados: avisosDeFechamento(lerFuncionamento(empresa), partesNoFuso(new Date()).data, 14),
+      });
     } catch (error) {
       responderErro(res, error, 'Falha ao buscar configurações de autoatendimento.');
     }
@@ -409,12 +423,15 @@ export function createAutoatendimentoRouter(eventos: Eventos) {
       const regras = regrasDaReserva(servicos, lerPessoas(servicos, req.body.pessoas));
       const resumo = resumoServicos(servicos, regras.pessoas);
       if (resumo.duracaoTotalSlot > DURACAO_MAXIMA_TOTEM_MIN) return res.status(400).json({ erro: MENSAGEM_DURACAO_MAXIMA });
+      const funcionamentoReserva = lerFuncionamento(await getEmpresaConfig());
       const erroHorario = validarHorarioAgendamento(data, horario, resumo.duracaoTotalSlot, {
         agora: new Date(),
         intervaloMin: INTERVALO_SLOT_TOTEM_MIN,
-        funcionamento: lerFuncionamento(await getEmpresaConfig()),
+        funcionamento: funcionamentoReserva,
       });
-      if (erroHorario) return res.status(400).json({ erro: erroHorario });
+      // Dia fechado e almoço são conflito com a agenda (409), não pedido malformado
+      const conflito = !abreNaData(funcionamentoReserva, data) || almocoNoHorario(funcionamentoReserva, data, horario, resumo.duracaoTotalSlot);
+      if (erroHorario) return res.status(conflito ? 409 : 400).json({ erro: erroHorario });
 
       const inicio = instanteNoFuso(data, horario);
       const inicioMin = horarioParaMinutos(horario);
@@ -563,7 +580,8 @@ export function createAutoatendimentoRouter(eventos: Eventos) {
           });
         }
 
-        const cpfTitular = cliente.cpf ?? (cliente.documento?.length === 11 ? cliente.documento : null);
+        // Telefone de 11 dígitos não conta como CPF do titular (só um documento que passa no dígito verificador)
+        const cpfTitular = cliente.cpf ?? (cliente.documento && cpfValido(cliente.documento) ? cliente.documento : null);
         const acompanhantes = lerAcompanhantes(req.body.cliente?.acompanhantes, sessao.acompanhantesPedidos ?? 0, cpfTitular);
         // Sem valor a cobrar (serviço gratuito ou sinal de 0%) não há pagamento online a esperar
         const cobranca = calcularCobranca(sessao, tipoPagamento);
@@ -574,6 +592,12 @@ export function createAutoatendimentoRouter(eventos: Eventos) {
         } catch (error) {
           // Reserva já virou agendamento (o resultado guardado no Redis se perdeu): não cria outro
           if ((error as { code?: string })?.code === 'P2002') throw new HttpError(409, 'Esta reserva já foi confirmada.');
+          // Sem isto, uma reserva segurada testaria CPFs/telefones à vontade (409 = sem cadastro): cada tentativa
+          // gasta a cota do /identificar e a reserva, que custa uma das reservas do IP
+          if (error instanceof HttpError && error.codigo === 'documento-nao-encontrado') {
+            await redisService.rateLimit(`ratelimit:identificar:${ipDoCliente(req)}`, MAX_IDENTIFICACOES_POR_IP, JANELA_RESERVAS_SEGUNDOS);
+            await liberarReserva(sessionToken, sessao);
+          }
           // Bloqueio ou teto de reservas futuras: o horário segurado volta para a agenda
           if (error instanceof HttpError && error.codigo === CODIGO_RECUSA_TOTEM) await liberarReserva(sessionToken, sessao);
           throw error;

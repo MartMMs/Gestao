@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { duracaoTotal, horarioParaMinutos } from '@shared/agenda';
-import { Service, AutoatendimentoSlot, AutoatendimentoReservaSession } from '../../../types';
+import { abreNaData, duracaoTotal, horarioParaMinutos, lerFuncionamento, periodoBR, type AvisoFechado } from '@shared/agenda';
+import { Service, AutoatendimentoSlot, AutoatendimentoReservaSession, ConfiguracaoEmpresa } from '../../../types';
 import {
   fetchAutoatendimentoDisponibilidade,
   reservarSlotAutoatendimento,
@@ -16,6 +16,11 @@ interface StepScheduleProps {
   pessoas?: number;
   // Quanto tempo o horário fica seguro depois de reservado (configuração do totem)
   tempoLockMinutos?: number;
+  // Modo solo: um profissional só (o nome dele não aparece em cada horário)
+  modoSolo?: boolean;
+  // Dias fechados de hoje a +14 (aviso público) e o horário da casa: dia fechado fica desabilitado
+  avisosFechados?: AvisoFechado[];
+  empresa?: ConfiguracaoEmpresa | null;
   onSlotReserved: (session: {
     sessionToken: string;
     lockExpiresAt: number;
@@ -30,7 +35,7 @@ const MONTHS = [
   'Jul', 'Ago', 'Set', 'Out', 'Nov', 'Dez',
 ];
 
-export function StepSchedule({ services, service, pessoas = 1, tempoLockMinutos = 10, onSlotReserved, onBack }: StepScheduleProps) {
+export function StepSchedule({ services, service, pessoas = 1, tempoLockMinutos = 10, modoSolo = false, avisosFechados = [], empresa, onSlotReserved, onBack }: StepScheduleProps) {
   const activeServices = React.useMemo(() => {
     if (services && services.length > 0) return services;
     if (service) return [service];
@@ -46,6 +51,8 @@ export function StepSchedule({ services, service, pessoas = 1, tempoLockMinutos 
   }, [activeServices]);
 
   // "Hoje" no fuso de Brasília (toISOString usaria UTC e pularia para amanhã depois das 21h)
+  const funcionamento = React.useMemo(() => (empresa ? lerFuncionamento(empresa) : null), [empresa]);
+  const fechadoEm = (data: string) => avisosFechados.some((a) => data >= a.dataInicio && data <= a.dataFim) || (funcionamento ? !abreNaData(funcionamento, data) : false);
   const [selectedDate, setSelectedDate] = useState<string>(() => getLocalTodayString());
   const [slots, setSlots] = useState<AutoatendimentoSlot[]>([]);
   const [mensagemSemHorario, setMensagemSemHorario] = useState<string | null>(null);
@@ -97,6 +104,13 @@ export function StepSchedule({ services, service, pessoas = 1, tempoLockMinutos 
       if (ultimaBuscaRef.current === dateStr) setLoading(false);
     }
   };
+
+  // Dia selecionado fechado (ex.: hoje em recesso): pula para o primeiro dia aberto
+  const primeiroAberto = availableDates.find((d) => !fechadoEm(d.dateStr))?.dateStr;
+  useEffect(() => {
+    if (fechadoEm(selectedDate) && primeiroAberto && !isLocking) setSelectedDate(primeiroAberto);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [primeiroAberto, avisosFechados, funcionamento]);
 
   useEffect(() => {
     loadDisponibilidade(selectedDate);
@@ -213,7 +227,7 @@ export function StepSchedule({ services, service, pessoas = 1, tempoLockMinutos 
                     {slot.sala.nome.split('-')[0]}
                   </p>
                 )}
-                {slot.disponivel && slot.terapeuta && (
+                {slot.disponivel && slot.terapeuta && !modoSolo && (
                   <p
                     className={`text-xs truncate ${
                       isSelected ? 'text-on-primary/80' : 'text-on-surface-variant/80'
@@ -236,7 +250,7 @@ export function StepSchedule({ services, service, pessoas = 1, tempoLockMinutos 
   return (
     <div className="space-y-6">
       <div className="text-center max-w-xl mx-auto space-y-2">
-        <span className="text-xs font-bold tracking-[0.2em] uppercase text-primary bg-primary/10 px-3 py-1 rounded-full">
+        <span className="inline-block max-w-full text-center text-xs font-bold tracking-[0.2em] uppercase text-primary bg-primary/10 px-3 py-1 rounded-2xl">
           Etapa 2 de 4 · Selecione Dia e Horário
         </span>
         <h2 className="text-2xl sm:text-3xl font-headline text-primary">
@@ -254,6 +268,17 @@ export function StepSchedule({ services, service, pessoas = 1, tempoLockMinutos 
         </div>
       )}
 
+      {avisosFechados.length > 0 && (
+        <div role="note" className="p-4 rounded-2xl bg-amber-500/10 border border-amber-500/30 text-on-surface text-sm flex items-start gap-3">
+          <span className="material-symbols-outlined text-amber-600" aria-hidden="true">event_busy</span>
+          <ul className="space-y-1">
+            {avisosFechados.map((a) => (
+              <li key={a.dataInicio}><strong>Fechado em {periodoBR(a)}</strong>{a.motivoPublico ? ` — ${a.motivoPublico}` : ''}</li>
+            ))}
+          </ul>
+        </div>
+      )}
+
       {/* Carrossel de Datas */}
       <div className="space-y-2">
         <label className="block text-xs font-bold tracking-wider uppercase text-on-surface-variant">
@@ -262,6 +287,7 @@ export function StepSchedule({ services, service, pessoas = 1, tempoLockMinutos 
         <div className="flex gap-3 overflow-x-auto pb-3 pt-1 px-1 custom-scrollbar">
           {availableDates.map((item) => {
             const isSelected = selectedDate === item.dateStr;
+            const fechado = fechadoEm(item.dateStr);
             return (
               <button
                 key={item.dateStr}
@@ -269,9 +295,12 @@ export function StepSchedule({ services, service, pessoas = 1, tempoLockMinutos 
                 data-date={item.dateStr}
                 onClick={() => setSelectedDate(item.dateStr)}
                 // Durante a reserva a data não muda: a recarga depois de uma recusa é do dia que estava na tela
-                disabled={isLocking}
+                disabled={isLocking || fechado}
+                aria-label={fechado ? `${item.day} de ${item.month}: fechado` : undefined}
                 className={`min-w-[76px] p-3.5 rounded-2xl border text-center transition-all shrink-0 cursor-pointer shadow-xs ${
-                  isSelected
+                  fechado
+                    ? 'bg-surface-container border-outline-variant/20 text-on-surface-variant/60 cursor-not-allowed'
+                    : isSelected
                     ? 'bg-primary text-on-primary border-primary shadow-md scale-102 ring-2 ring-primary/30'
                     : 'bg-surface-container-lowest border-outline-variant/25 text-on-surface hover:border-primary/40'
                 }`}
@@ -280,7 +309,7 @@ export function StepSchedule({ services, service, pessoas = 1, tempoLockMinutos 
                   {item.isToday ? 'Hoje' : item.weekday}
                 </span>
                 <span className="block text-lg font-bold font-headline">{item.day}</span>
-                <span className="block text-xs opacity-75">{item.month}</span>
+                <span className="block text-xs opacity-75">{fechado ? 'Fechado' : item.month}</span>
               </button>
             );
           })}

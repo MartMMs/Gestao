@@ -1,3 +1,4 @@
+import { MeuHorarioTab } from '../features/company/components/MeuHorarioTab';
 import { HorarioFuncionamentoCard } from '../features/company/components/HorarioFuncionamentoCard';
 import React, { useState } from 'react';
 import { useToast } from '../hooks/useToast';
@@ -155,7 +156,8 @@ export function AdminView({
             Totem, Autoatendimento & WhatsApp
           </button>
 
-          <button
+          {/* Modo Solo: sem gestão de equipe e papéis (volta ao desligar) */}
+          {!companyConfig?.modoSolo && <button
             type="button"
             onClick={() => setActiveTab('equipe')}
             className={`px-3.5 sm:px-4 py-2.5 rounded-xl text-xs font-bold tracking-wide uppercase whitespace-nowrap transition-all flex items-center gap-2 cursor-pointer shrink-0 ${
@@ -166,7 +168,7 @@ export function AdminView({
           >
             <span className="material-symbols-outlined text-[18px]">group</span>
             Equipe & Papéis
-          </button>
+          </button>}
 
           <button
             type="button"
@@ -211,7 +213,8 @@ export function AdminView({
       {/* Conteúdo da Aba Ativa */}
       {activeTab === 'empresa' && (
         <div className="space-y-8">
-          <HorarioFuncionamentoCard />
+          <MeuHorarioTab setToastMessage={showToast} />
+          {!companyConfig?.modoSolo && <HorarioFuncionamentoCard />}
           <CompanySettingsTab token={token || null} />
         </div>
       )}
@@ -236,7 +239,7 @@ export function AdminView({
         </div>
       )}
 
-      {activeTab === 'equipe' && (
+      {activeTab === 'equipe' && !companyConfig?.modoSolo && (
         <SupervisorEquipeTab
           employees={todasAsContas}
           onAddEmployee={onAddEmployee}

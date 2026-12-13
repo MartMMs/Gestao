@@ -1,4 +1,4 @@
-import { Router } from 'express';
+import { Router, type Request, type Response } from 'express';
 import { EXIGENCIAS_HABILIDADE } from '../services/agendaService';
 import { Prisma } from '@prisma/client';
 import bcrypt from 'bcryptjs';
@@ -10,13 +10,13 @@ import { redisService } from '../services/redisService';
 import { empresaPublica, getEmpresaConfig } from '../services/configService';
 import { obterFeriadosNacionais } from '../../shared/feriadosBR';
 import { EMAIL_REGEX, USUARIO_REGEX } from '../../shared/validadores';
-import { dataValida, duracaoTotal, horarioValido, lerDiaEspecial, lerFuncionamento, MAX_DIAS_ESPECIAIS, partesNoFuso, validarFuncionamento, validarHorarioAgendamento, type DiaEspecial, type Funcionamento } from '../../shared/agenda';
-import { CODIGO_CONFIG_DESATUALIZADA, CODIGO_FORA_DO_HORARIO } from '../../shared/codigosErro';
+import { comMeuHorario, dataValida, somarDias, textoPublico, duracaoTotal, erroAlmocoDoDia, erroHorarioDoDia, horarioValido, lerAlmocoDoDia, lerAlmocos, lerDiaEspecial, lerFuncionamento, lerHorarioDoDia, lerSemana, MAX_ALMOCOS_DO_DIA, MAX_DIAS_ESPECIAIS, partesNoFuso, validarFuncionamento, validarHorarioAgendamento, type AlmocoDoDia, type DiaEspecial, type Funcionamento, type HorarioDoDia } from '../../shared/agenda';
+import { CODIGO_CONFIG_DESATUALIZADA, CODIGO_FORA_DO_HORARIO, CODIGO_MODO_SOLO_EQUIPE } from '../../shared/codigosErro';
 import { responderErro, ipDoCliente } from '../lib/http';
 import { registrarAuditoria } from '../lib/auditoria';
 import { provaValida, type DesafioLogin } from '../../shared/provaDeTrabalho';
 import { CODIGO_CONFERINDO, CODIGO_CSRF, CODIGO_DESAFIO_NECESSARIO, CODIGO_ESPERA } from '../../shared/codigosErro';
-import { INVALIDAR_SESSOES, validarSenha } from '../lib/usuarios';
+import { INVALIDAR_SESSOES, PAPEIS_ATENDIMENTO, validarSenha } from '../lib/usuarios';
 import { apagarCookieSessao, gravarCookieSessao, tokenDaRequisicao } from '../lib/cookies';
 import type { Eventos } from '../lib/eventos';
 
@@ -101,8 +101,11 @@ const CAMPOS_EMPRESA = [
 
 // Campos validados do PUT; os do horário com o tipo certo (o PUT monta o horário novo sem conversões)
 type DadosEmpresa = {
-  [campo: string]: string | boolean | number[] | DiaEspecial[] | null | undefined;
+  [campo: string]: string | boolean | number[] | DiaEspecial[] | HorarioDoDia[] | AlmocoDoDia[] | null | undefined;
   diasEspeciais?: DiaEspecial[];
+  modoSolo?: boolean;
+  meuHorario?: HorarioDoDia[];
+  almocosDoDia?: AlmocoDoDia[];
   horaAbertura?: string;
   horaFechamento?: string;
   horaLimiteAgendamento?: string | null;
@@ -136,6 +139,32 @@ const validarConfigEmpresa = (body: Record<string, unknown>): { erro: string; da
     // Data que já passou não vale mais nada: sai ao salvar, senão a lista cresce até travar no limite
     const hoje = partesNoFuso(new Date()).data;
     dados.diasEspeciais = (especiais as DiaEspecial[]).filter((d) => !(dataValida(d.data) && d.data < hoje)).sort((a, b) => a.data.localeCompare(b.data));
+  }
+  if (body.modoSolo !== undefined) {
+    if (typeof body.modoSolo !== 'boolean') return { erro: 'Campo modoSolo inválido.' };
+    dados.modoSolo = body.modoSolo;
+  }
+  if (body.meuHorario !== undefined) {
+    const lista: unknown = body.meuHorario;
+    if (!Array.isArray(lista) || lista.length !== 7) return { erro: 'Envie o Meu Horário dos 7 dias da semana (domingo a sábado).' };
+    const semana = lista.map(lerHorarioDoDia);
+    if (semana.some((h) => h === null)) return { erro: 'Meu Horário inválido.' };
+    for (const [i, h] of (semana as HorarioDoDia[]).entries()) { const e = erroHorarioDoDia(h, i); if (e) return { erro: e }; }
+    if (!(semana as HorarioDoDia[]).some((h) => h.aberto)) return { erro: 'Deixe pelo menos um dia aberto no Meu Horário.' };
+    dados.meuHorario = semana as HorarioDoDia[];
+  }
+  if (body.almocosDoDia !== undefined) {
+    const lista: unknown = body.almocosDoDia;
+    if (!Array.isArray(lista) || lista.length > MAX_ALMOCOS_DO_DIA * 5) return { erro: 'Almoços do dia inválidos.' };
+    const almocos = lista.map(lerAlmocoDoDia);
+    if (almocos.some((a) => a === null)) return { erro: 'Almoços do dia inválidos.' };
+    for (const a of almocos as AlmocoDoDia[]) { const e = erroAlmocoDoDia(a); if (e) return { erro: e }; }
+    // Data que já passou não muda mais nada: sai ao salvar
+    const hoje = partesNoFuso(new Date()).data;
+    const futuros = (almocos as AlmocoDoDia[]).filter((a) => a.data >= hoje).sort((a, b) => a.data.localeCompare(b.data));
+    if (new Set(futuros.map((a) => a.data)).size !== futuros.length) return { erro: 'Há mais de um almoço na mesma data.' };
+    if (futuros.length > MAX_ALMOCOS_DO_DIA) return { erro: `No máximo ${MAX_ALMOCOS_DO_DIA} almoços em datas específicas.` };
+    dados.almocosDoDia = futuros;
   }
   if (body.usarComissao !== undefined) {
     if (typeof body.usarComissao !== 'boolean') return { erro: 'Campo usarComissao inválido.' };
@@ -408,40 +437,68 @@ export function createEmpresaRouter(eventos: Eventos) {
     }
   });
 
-  router.put('/empresa/config', verificarSupervisorToken, async (req, res) => {
+  // Grava a configuração (PUT /empresa/config e os atalhos de dias fechados e almoço do dia passam por aqui: mesma
+  // validação, versão, lista de impactados e histórico)
+  const salvarConfig = async (req: Request, res: Response, body: Record<string, unknown>) => {
     try {
-      const validacao = validarConfigEmpresa(req.body || {});
+      const validacao = validarConfigEmpresa(body);
       if (!validacao.dados) return res.status(400).json({ erro: validacao.erro });
       // Ligar/desligar comissão muda o líquido dos relatórios: decisão do administrador
       const atual = await getEmpresaConfig();
       // Horário confere com o que já está gravado (mudar só o fechamento não pode deixar o limite depois dele)
       const d = validacao.dados;
-      const novoHorario: Funcionamento = {
+      const semanal: Funcionamento = {
         abertura: d.horaAbertura ?? atual.horaAbertura,
         fechamento: d.horaFechamento ?? atual.horaFechamento,
         limite: d.horaLimiteAgendamento !== undefined ? d.horaLimiteAgendamento : atual.horaLimiteAgendamento,
         dias: d.diasFuncionamento ?? atual.diasFuncionamento,
         especiais: d.diasEspeciais ?? lerFuncionamento(atual).especiais,
       };
-      const erroHorario = validarFuncionamento(novoHorario);
+      const erroHorario = validarFuncionamento(semanal);
       if (erroHorario) return res.status(400).json({ erro: erroHorario });
-      const horarioMudou = (['horaAbertura', 'horaFechamento', 'horaLimiteAgendamento', 'diasFuncionamento', 'diasEspeciais'] as const)
+      // Modo solo: o Meu Horário e o almoço do dia entram no horário que a agenda e o totem passam a aceitar
+      const novoHorario = (d.modoSolo ?? atual.modoSolo)
+        ? comMeuHorario(semanal, d.meuHorario ?? lerSemana(atual.meuHorario), d.almocosDoDia ?? lerAlmocos(atual.almocosDoDia))
+        : semanal;
+
+      // Modo solo é para quem atende sozinho: com equipe, a agenda de cada um segue a escala (e não o Meu Horário)
+      if (d.modoSolo === true && !atual.modoSolo) {
+        const profissionais = await prisma.colaborador.count({ where: { ativo: true, papel: { in: PAPEIS_ATENDIMENTO } } });
+        if (profissionais > 1) {
+          return res.status(409).json({
+            erro: `O Modo Solo é para quem atende sozinho, e há ${profissionais} profissionais ativos. Desative os outros em "Profissionais e Cargos" (nenhum dado é apagado) e ligue de novo.`,
+            code: CODIGO_MODO_SOLO_EQUIPE,
+            profissionais,
+          });
+        }
+      }
+
+      const horarioMudou = (['horaAbertura', 'horaFechamento', 'horaLimiteAgendamento', 'diasFuncionamento', 'diasEspeciais', 'modoSolo', 'meuHorario', 'almocosDoDia'] as const)
         .some((c) => d[c] !== undefined && JSON.stringify(d[c]) !== JSON.stringify(atual[c]));
-      // Atendimentos marcados que ficariam fora do novo horário continuam marcados: quem muda precisa saber e confirmar
-      if (horarioMudou && req.body?.confirmarForaDoHorario !== true) {
+      // Atendimentos marcados que ficariam fora do novo horário (dia fechado, almoço) continuam marcados: nada é
+      // cancelado. Quem muda vê a lista (para avisar os clientes) e confirma
+      const confirmou = body.confirmarComImpactados === true || body.confirmarForaDoHorario === true;
+      if (horarioMudou && !confirmou) {
         const marcados = await prisma.agendamento.findMany({
           where: { status: { in: ['scheduled', 'aguardando_pagamento'] }, data: { gte: new Date() } },
-          select: { data: true, servicos: { select: { duracao: true, tempoHigienizacaoMin: true } } },
+          select: { id: true, data: true, servicos: { select: { duracao: true, tempoHigienizacaoMin: true } }, cliente: { select: { nome: true, telefone: true } } },
+          orderBy: { data: 'asc' },
         });
-        const fora = marcados.filter((ag) => {
+        // Só quem a mudança tira do horário: o que já estava fora (marcado antes de outra mudança) não entra de novo
+        const horarioAtual = lerFuncionamento(atual);
+        const impactados = marcados.filter((ag) => {
           const { data, horario } = partesNoFuso(ag.data);
-          return validarHorarioAgendamento(data, horario, duracaoTotal(ag.servicos), { funcionamento: novoHorario, intervaloMin: 1 }) !== null;
-        }).length;
+          const fora = (f: Funcionamento) => validarHorarioAgendamento(data, horario, duracaoTotal(ag.servicos), { funcionamento: f, intervaloMin: 1 }) !== null;
+          return fora(novoHorario) && !fora(horarioAtual);
+        });
+        const fora = impactados.length;
         if (fora > 0) {
           return res.status(409).json({
             erro: `${fora} atendimento${fora > 1 ? 's marcados ficam' : ' marcado fica'} fora do novo horário. ${fora > 1 ? 'Eles continuam marcados' : 'Ele continua marcado'}: remarque pela agenda se precisar.`,
             code: CODIGO_FORA_DO_HORARIO,
             quantidade: fora,
+            // Para avisar os clientes (só a gestão chega aqui): data, hora, nome e telefone, no máximo 50
+            impactados: impactados.slice(0, 50).map((ag) => ({ id: ag.id, ...partesNoFuso(ag.data), cliente: ag.cliente?.nome ?? '', telefone: ag.cliente?.telefone ?? null })),
           });
         }
       }
@@ -461,7 +518,7 @@ export function createEmpresaRouter(eventos: Eventos) {
 
       // Com `versao` (a config que a tela leu), só grava se ninguém salvou no meio: sem isso o segundo a salvar
       // apagaria em silêncio o que o primeiro mudou (ex.: dias especiais). Sem `versao`, grava como antes.
-      const versao = typeof req.body?.versao === 'string' ? new Date(req.body.versao) : null;
+      const versao = typeof body.versao === 'string' ? new Date(body.versao) : null;
       if (versao && Number.isNaN(versao.getTime())) return res.status(400).json({ erro: 'Versão da configuração inválida.' });
       const desatualizada = () => res.status(409).json({
         erro: 'Outra pessoa salvou o horário enquanto você editava. Confira o horário salvo e refaça a sua mudança.',
@@ -488,6 +545,8 @@ export function createEmpresaRouter(eventos: Eventos) {
       await registrarAuditoria(req, { acao: 'empresa.horario', alvo: 'Horário de funcionamento', antes: atual, depois: configAtualizada, campos: ['horaAbertura', 'horaFechamento', 'horaLimiteAgendamento', 'diasFuncionamento', 'diasEspeciais'] });
       // Ligar ou desligar a ficha obrigatória muda quem consegue agendar: fica no histórico (só registra se mudou)
       await registrarAuditoria(req, { acao: 'empresa.habilidades', alvo: 'Exigir habilidades nos agendamentos', antes: atual, depois: configAtualizada, campos: ['exigenciaHabilidades'] });
+      await registrarAuditoria(req, { acao: 'empresa.modo_solo', alvo: 'Modo Solo', antes: atual, depois: configAtualizada, campos: ['modoSolo'] });
+      await registrarAuditoria(req, { acao: 'empresa.meu_horario', alvo: 'Meu Horário e almoço', antes: atual, depois: configAtualizada, campos: ['meuHorario', 'almocosDoDia'] });
       await registrarAuditoria(req, { acao: 'empresa.anamnese', alvo: 'Ficha de anamnese obrigatória', antes: atual, depois: configAtualizada, campos: ['exigirAnamnese'] });
       // Só o evento da config: notificarMudanca() sem escopo fazia todas as telas baixarem todas as listas de uma vez
       // (agenda, clientes, equipe...) e travava Clientes e Relatórios. Nenhuma lista de ESCOPOS_MUDANCA muda com a
@@ -496,6 +555,59 @@ export function createEmpresaRouter(eventos: Eventos) {
       res.json(configAtualizada);
     } catch (error) {
       responderErro(res, error, 'Falha ao salvar configurações da empresa');
+    }
+  };
+
+  router.put('/empresa/config', verificarSupervisorToken, (req, res) => salvarConfig(req, res, req.body || {}));
+
+  // Fechar 1 dia ou um período (recesso): vira dia especial fechado em cada data, com o aviso que o link público mostra.
+  // Nada é cancelado: com agendamentos no período, responde 409 com a lista até vir confirmarComImpactados
+  router.post('/empresa/dias-fechados', verificarSupervisorToken, async (req, res) => {
+    try {
+      const { dataInicio, dataFim = dataInicio, motivoPublico } = req.body || {};
+      if (!dataValida(dataInicio) || !dataValida(dataFim) || dataFim < dataInicio) return res.status(400).json({ erro: 'Escolha datas válidas (o fim não pode ser antes do início).' });
+      if (dataInicio < partesNoFuso(new Date()).data) return res.status(400).json({ erro: 'Escolha uma data a partir de hoje.' });
+      if (somarDias(dataInicio, 59) < dataFim) return res.status(400).json({ erro: 'Feche no máximo 60 dias de uma vez.' });
+      const motivo = textoPublico(motivoPublico);
+      const atual = await getEmpresaConfig();
+      const datas: string[] = [];
+      for (let d = dataInicio; d <= dataFim; d = somarDias(d, 1)) datas.push(d);
+      const especiais = [
+        ...lerFuncionamento(atual).especiais.filter((e) => !datas.includes(e.data)),
+        ...datas.map((data) => ({ data, fechado: true, abertura: null, fechamento: null, motivo })),
+      ].sort((a, b) => a.data.localeCompare(b.data));
+      return salvarConfig(req, res, { diasEspeciais: especiais, versao: atual.atualizadoEm.toISOString(), confirmarComImpactados: req.body?.confirmarComImpactados === true });
+    } catch (error) {
+      responderErro(res, error, 'Falha ao fechar a agenda');
+    }
+  });
+
+  // Reabrir: tira o fechamento das datas (de dataInicio a dataFim)
+  router.delete('/empresa/dias-fechados', verificarSupervisorToken, async (req, res) => {
+    try {
+      const dataInicio = req.query.dataInicio;
+      const dataFim = req.query.dataFim ?? dataInicio;
+      if (!dataValida(dataInicio) || !dataValida(dataFim)) return res.status(400).json({ erro: 'Informe as datas para reabrir.' });
+      const atual = await getEmpresaConfig();
+      const especiais = lerFuncionamento(atual).especiais.filter((e) => !(e.fechado && e.data >= dataInicio && e.data <= dataFim));
+      return salvarConfig(req, res, { diasEspeciais: especiais, versao: atual.atualizadoEm.toISOString() });
+    } catch (error) {
+      responderErro(res, error, 'Falha ao reabrir a agenda');
+    }
+  });
+
+  // Almoço de uma data: { data, inicio, fim } (inicio/fim null = sem almoço) ou { data, voltarAoPadrao: true }
+  router.put('/empresa/almoco-do-dia', verificarSupervisorToken, async (req, res) => {
+    try {
+      const { data, voltarAoPadrao } = req.body || {};
+      if (!dataValida(data)) return res.status(400).json({ erro: 'Escolha uma data válida para o almoço.' });
+      if (voltarAoPadrao !== true && Boolean(req.body.inicio) !== Boolean(req.body.fim)) return res.status(400).json({ erro: 'Informe o começo e o fim do almoço (ou escolha "Sem almoço hoje").' });
+      const atual = await getEmpresaConfig();
+      const outros = lerAlmocos(atual.almocosDoDia).filter((a) => a.data !== data);
+      const almocos = voltarAoPadrao === true ? outros : [...outros, { data, inicio: req.body.inicio ?? null, fim: req.body.fim ?? null }];
+      return salvarConfig(req, res, { almocosDoDia: almocos, versao: atual.atualizadoEm.toISOString(), confirmarComImpactados: req.body?.confirmarComImpactados === true });
+    } catch (error) {
+      responderErro(res, error, 'Falha ao salvar o almoço do dia');
     }
   });
 

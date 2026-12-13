@@ -4,7 +4,7 @@ import { CONTAS, E2E_PASSWORD, apiBase, postLogin } from './credenciais';
 /**
  * Antes de qualquer execução: a chave global "exigir ficha de anamnese" começa desligada e a de habilidades em "sempre". Uma execução anterior que
  * caiu no meio do spec *.global.spec.ts (sem chegar ao afterAll) a deixaria ligada e quebraria os agendamentos de
- * toda a suíte seguinte.
+ * toda a suíte seguinte. O mesmo vale para o Modo Solo e o almoço do dia (modo-solo.global).
  */
 export default async function globalSetup() {
   const contexto = await request.newContext();
@@ -12,7 +12,7 @@ export default async function globalSetup() {
     const login = await postLogin(contexto, { data: { email: CONTAS.admin, senha: E2E_PASSWORD }, headers: { 'X-Auth-Mode': 'token' } });
     if (!login.ok()) throw new Error(`globalSetup: login do admin falhou (${login.status()}): ${await login.text()}`);
     const { token } = await login.json();
-    const resposta = await contexto.put(`${apiBase()}/empresa/config`, { headers: { Authorization: `Bearer ${token}` }, data: { exigirAnamnese: false, exigenciaHabilidades: 'sempre' } });
+    const resposta = await contexto.put(`${apiBase()}/empresa/config`, { headers: { Authorization: `Bearer ${token}` }, data: { exigirAnamnese: false, exigenciaHabilidades: 'sempre', modoSolo: false, almocosDoDia: [], confirmarComImpactados: true } });
     if (!resposta.ok()) throw new Error(`globalSetup: não desligou exigirAnamnese (${resposta.status()}): ${await resposta.text()}`);
     // Teto de agendamentos futuros por telefone do totem desligado: vários specs reusam o mesmo telefone. O spec
     // blindagem-totem.global liga e desliga de novo

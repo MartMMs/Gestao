@@ -536,6 +536,11 @@ export function createAgendamentosRouter(notificar: Notificar) {
         // Concluído, falta ou cancelado é registro fechado (entra no faturamento e na comissão): só as observações mudam
         const encerrado = statusFechado(antigo.status);
         const servicosIguais = mesmosServicos(servicos, antigo.servicos);
+        // Casal/grupo do totem: um atendimento por profissional no mesmo horário e sala; mover um só separaria o grupo
+        if (inicio.getTime() !== antigo.data.getTime()
+          && (antigo.reservaPrincipalId || await tx.agendamento.count({ where: { reservaPrincipalId: id } }))) {
+          throw new HttpError(409, 'Este atendimento faz parte de uma reserva de casal/grupo: para mudar o horário, cancele e marque de novo.');
+        }
         if (encerrado && (inicio.getTime() !== antigo.data.getTime() || novoColaboradorId !== antigo.colaboradorId || !servicosIguais)) {
           throw new HttpError(409, 'Atendimento já encerrado (concluído, falta ou cancelado): não dá para mudar horário, profissional ou serviços.');
         }
@@ -638,6 +643,16 @@ export function createAgendamentosRouter(notificar: Notificar) {
         where: { id, status: agendamento.status, atualizadoEm: agendamento.atualizadoEm },
         data: { status: status as string },
       });
+      // Cancelar a reserva principal de casal/grupo cancela os atendimentos ligados (a sala só conta pela principal)
+      if (count > 0 && status === 'cancelled') {
+        const ativos = { reservaPrincipalId: id, OR: [{ status: 'scheduled' }, { status: null }] };
+        const ligados = await prisma.agendamento.findMany({ where: ativos, select: { id: true }, orderBy: { id: 'asc' } });
+        // Sob a trava de cada atendimento ligado: uma edição dele em andamento termina antes (ou espera o cancelamento)
+        if (ligados.length) await transacaoComTravas(async (tx) => {
+          for (const l of ligados) await travarAgendamento(tx, l.id);
+          await tx.agendamento.updateMany({ where: ativos, data: { status: 'cancelled' } });
+        });
+      }
       const atual = await prisma.agendamento.findUniqueOrThrow({ where: { id }, include: INCLUDE_COMPLETO });
       // Duas requisições iguais em paralelo: a segunda encontra o destino já gravado e não é erro
       if (count === 0 && atual.status !== status) throw new HttpError(409, MENSAGEM_VERSAO_DESATUALIZADA, CODIGO_VERSAO_DESATUALIZADA);
@@ -645,9 +660,13 @@ export function createAgendamentosRouter(notificar: Notificar) {
     }
     // Reabrir um registro fechado volta a permitir mudar horário, profissional e serviços (e o faturamento):
     // fica no histórico de alterações. Reativar exige que o horário ainda esteja livre (senão vira overbooking).
+    // Casal/grupo: reativar a principal reativa os ligados cancelados junto (com a mesma conferência de horário)
+    const ligados = await prisma.agendamento.findMany({ where: { reservaPrincipalId: id, status: 'cancelled' }, select: { id: true, colaboradorId: true }, orderBy: { id: 'asc' } });
     return transacaoComTravas(async (tx) => {
-      await travarAgenda(tx, agendamento.colaboradorId);
+      // Agendas em ordem fixa: duas reativações cruzadas não se travam uma à outra
+      for (const c of [...new Set([agendamento.colaboradorId, ...ligados.map((l) => l.colaboradorId)])].sort()) await travarAgenda(tx, c);
       await travarAgendamento(tx, id);
+      for (const l of ligados) await travarAgendamento(tx, l.id);
       // Relido dentro da transação: disponibilidade e auditoria partem do estado atual
       const atual = await tx.agendamento.findUnique({ where: { id }, include: INCLUDE_COMPLETO });
       if (!atual) throw new HttpError(404, 'Agendamento não encontrado.');
@@ -655,6 +674,13 @@ export function createAgendamentosRouter(notificar: Notificar) {
       const indisponivel = await validarDisponibilidadeProfissional(tx, atual.colaboradorId, atual.data, atual.servicos, { ignorarAgendamentoId: id });
       if (indisponivel) throw new HttpError(409, `Não é possível reativar: ${indisponivel.erro}`);
       await conflitoDoCliente(tx, atual.clienteId, atual.data, duracaoTotal(atual.servicos), id);
+      for (const l of ligados) {
+        const ligado = await tx.agendamento.findUniqueOrThrow({ where: { id: l.id }, include: { servicos: true } });
+        if (ligado.status !== 'cancelled') continue;
+        const ocupado = await validarDisponibilidadeProfissional(tx, ligado.colaboradorId, ligado.data, ligado.servicos, { ignorarAgendamentoId: ligado.id });
+        if (ocupado) throw new HttpError(409, `Não é possível reativar o casal/grupo: ${ocupado.erro}`);
+        await tx.agendamento.update({ where: { id: ligado.id }, data: { status: 'scheduled' } });
+      }
       const reaberto = await tx.agendamento.update({ where: { id }, data: { status: 'scheduled' }, include: INCLUDE_COMPLETO });
       await registrarAuditoria(req, { acao: 'agendamento.reaberto', alvo: alvoDoAtendimento(atual), antes: { status: atual.status }, depois: { status: 'scheduled' }, tx });
       return reaberto;
@@ -763,6 +789,8 @@ export function createAgendamentosRouter(notificar: Notificar) {
         if (typeof req.body?.version === 'string' && req.body.version) conferirVersao(ag.atualizadoEm, req.body.version);
         const removido = await tx.agendamento.deleteMany({ where: { id, atualizadoEm: ag.atualizadoEm } });
         if (removido.count === 0) throw new HttpError(409, MENSAGEM_VERSAO_DESATUALIZADA, CODIGO_VERSAO_DESATUALIZADA);
+        // Os ligados de casal/grupo não existem sem a principal (sinal, pagamento e sala ficam nela)
+        await tx.agendamento.deleteMany({ where: { reservaPrincipalId: id, OR: [{ status: { notIn: ['completed', 'no_show'] } }, { status: null }] } });
         await registrarAuditoria(req, { acao: 'agendamento.excluido', alvo: alvoDoAtendimento(ag), antes: { status: ag.status ?? 'scheduled' }, depois: { status: 'excluído' }, tx });
       });
       notificar();

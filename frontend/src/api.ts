@@ -13,9 +13,12 @@ export class ApiError extends Error {
   status: number;
   requestId?: string | null;
   code?: string;
+  // Corpo da resposta de erro (ex.: lista de agendamentos impactados num 409)
+  dados?: Record<string, unknown> | null;
 
-  constructor(message: string, status: number, requestId?: string | null, code?: string) {
+  constructor(message: string, status: number, requestId?: string | null, code?: string, dados?: Record<string, unknown> | null) {
     super(message);
+    this.dados = dados;
     this.name = 'ApiError';
     this.status = status;
     this.requestId = requestId;
@@ -81,6 +84,13 @@ export const cabecalhosDeAutenticacao = (token: string | null): Record<string, s
 let geracaoSessao = 0;
 export const iniciarNovaSessao = () => { geracaoSessao += 1; };
 export const ehDaSessaoAtual = (geracao: unknown) => geracao === geracaoSessao;
+// Troca da própria credencial: o servidor derruba as sessões antes de a resposta trazer o cookie novo, então um
+// pedido paralelo pode levar 401 com o cookie antigo. Durante a troca esse 401 não encerra a sessão
+let trocasDeCredencial = 0;
+export const duranteTrocaDeCredencial = async <T>(fn: () => Promise<T>): Promise<T> => {
+  trocasDeCredencial += 1;
+  try { return await fn(); } finally { trocasDeCredencial -= 1; }
+};
 
 // O cookie agora é de outra conta (login em outra aba): fecha esta tela e não grava nada
 const recusarSessaoTrocada = (): never => {
@@ -147,11 +157,11 @@ export const fetchApi = async (url: string, token: string | null, options: Reque
     });
 
     if (response.status === 403 && code === CODIGO_TROCAR_SENHA) window.dispatchEvent(new CustomEvent(TROCAR_SENHA_EVENT));
-    if (response.status === 401 && token) {
+    if (response.status === 401 && token && trocasDeCredencial === 0) {
       window.dispatchEvent(new CustomEvent(SESSAO_EXPIRADA_EVENT, { detail: { geracao } }));
     }
 
-    throw new ApiError(message, response.status, requestId, code);
+    throw new ApiError(message, response.status, requestId, code, errorData);
   }
 
   return response.json();
@@ -1113,11 +1123,39 @@ export const invalidarConfigEmpresa = (queryClient: QueryClient) => Promise.all(
   queryClient.invalidateQueries({ queryKey: ['appointments', 'relatorio-atendimentos'] }),
 ]);
 
+// Agendamento que cai num dia fechado ou no almoço (vem no 409 para avisar o cliente; nada é cancelado)
+export type AgendamentoImpactado = { id: string; data: string; horario: string; cliente: string; telefone: string | null };
+export const impactadosDoErro = (err: unknown): AgendamentoImpactado[] | null =>
+  isApiError(err) && err.status === 409 && Array.isArray(err.dados?.impactados) ? err.dados.impactados as AgendamentoImpactado[] : null;
+
+// Atalhos da agenda (Fechar dias, Almoço do dia): o servidor monta a mudança e grava como o PUT da config
+export const useAgendaAtalhos = (token: string | null) => {
+  const queryClient = useQueryClient();
+  const depois = { onSuccess: () => { void invalidarConfigEmpresa(queryClient); } };
+  return {
+    fecharDias: useMutation({
+      mutationFn: (d: { dataInicio: string; dataFim: string; motivoPublico?: string; confirmarComImpactados?: boolean }) =>
+        fetchApi('/empresa/dias-fechados', token, { method: 'POST', body: JSON.stringify(d) }),
+      ...depois,
+    }),
+    reabrir: useMutation({
+      mutationFn: (d: { dataInicio: string; dataFim: string }) =>
+        fetchApi(`/empresa/dias-fechados?dataInicio=${d.dataInicio}&dataFim=${d.dataFim}`, token, { method: 'DELETE' }),
+      ...depois,
+    }),
+    almoco: useMutation({
+      mutationFn: (d: { data: string; inicio?: string | null; fim?: string | null; voltarAoPadrao?: boolean; confirmarComImpactados?: boolean }) =>
+        fetchApi('/empresa/almoco-do-dia', token, { method: 'PUT', body: JSON.stringify(d) }),
+      ...depois,
+    }),
+  };
+};
+
 export const useUpdateCompanyConfig = (token: string | null) => {
   const queryClient = useQueryClient();
   return useMutation({
     // confirmarForaDoHorario: grava o horário mesmo com atendimentos marcados fora dele (o servidor avisou antes)
-    mutationFn: (data: Partial<ConfiguracaoEmpresa> & { confirmarForaDoHorario?: boolean; versao?: string }) =>
+    mutationFn: (data: Partial<ConfiguracaoEmpresa> & { confirmarForaDoHorario?: boolean; confirmarComImpactados?: boolean; versao?: string }) =>
       fetchApi('/empresa/config', token, {
         method: 'PUT',
         body: JSON.stringify(data),

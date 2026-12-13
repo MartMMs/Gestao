@@ -1,3 +1,6 @@
+import { MeuHorarioTab } from '../features/company/components/MeuHorarioTab';
+import { AgendaAtalhos } from '../features/company/components/AgendaAtalhos';
+import { useCompanyConfig } from '../api';
 import { formatarDataBR } from '@shared/datasBR';
 import { HorarioFuncionamentoCard } from '../features/company/components/HorarioFuncionamentoCard';
 import { FormularioAnamneseCard } from '../features/company/components/FormularioAnamneseCard';
@@ -81,10 +84,10 @@ export interface SupervisorViewProps {
 }
 
 export function SupervisorView({ employees, todasAsContas, appointments, services, clients, scaleOverrides = NO_SCALE_OVERRIDES, onReassign, onAddEmployee, onDeleteEmployee, onEditEmployee, onAddService, onEditService, onDeleteService, onAddAppointment, isAddingAppointment, onDeleteAppointment, onEditAppointment, onAlterarStatus, onEditClient, onDeleteClient, onAddBloqueio, onDeleteBloqueio, turnoSwapRequests = [], onUpdateTurnoSwapRequestStatus, onOpenUpcomingAppointments, onSaveScaleOverride, onSwapScaleDays, onReplicateScaleDays }: SupervisorViewProps) {
-  const [activeTab, setActiveTab] = useState<'dashboard' | 'escala' | 'planejamento' | 'equipe' | 'servicos' | 'clientes' | 'autoatendimento' | 'relatorios'>(() => {
+  const [activeTab, setActiveTab] = useState<'dashboard' | 'escala' | 'planejamento' | 'equipe' | 'servicos' | 'clientes' | 'autoatendimento' | 'relatorios' | 'meuhorario'>(() => {
     if (typeof window === 'undefined') return 'dashboard';
     const saved = window.sessionStorage.getItem('supervisor-active-tab');
-    if (saved === 'dashboard' || saved === 'escala' || saved === 'planejamento' || saved === 'equipe' || saved === 'servicos' || saved === 'clientes' || saved === 'autoatendimento' || saved === 'relatorios') {
+    if (saved === 'meuhorario' || saved === 'dashboard' || saved === 'escala' || saved === 'planejamento' || saved === 'equipe' || saved === 'servicos' || saved === 'clientes' || saved === 'autoatendimento' || saved === 'relatorios') {
       return saved;
     }
     return 'dashboard';
@@ -108,6 +111,14 @@ export function SupervisorView({ employees, todasAsContas, appointments, service
 
   // Estado para controlar o Toast de sucesso
   const { toastMessage, setToastMessage } = useToast();
+  // Modo Solo: sem módulo de RH/escalas (dados guardados; voltam ao desligar)
+  const { data: configEmpresa } = useCompanyConfig();
+  const modoSolo = Boolean(configEmpresa?.modoSolo);
+  useEffect(() => {
+    if (modoSolo && activeModule === 'rh') { setActiveModule('operacional'); setActiveTab('escala'); }
+    if (!modoSolo && activeTab === 'meuhorario') setActiveTab('escala');
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [modoSolo]);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   // Esc fecha só o aviso de erro (o de cima da pilha), não o formulário por baixo
   useModal(!!errorMessage, () => setErrorMessage(null));
@@ -208,7 +219,7 @@ export function SupervisorView({ employees, todasAsContas, appointments, service
           </div>
               
               {/* Botão de Navegação entre Módulos (Simula a troca de página) */}
-              {activeModule === 'operacional' ? (
+              {modoSolo ? null : activeModule === 'operacional' ? (
                 <button onClick={() => handleModuleChange('rh')} className="bg-primary-container text-on-primary-container px-4 py-2.5 rounded-xl text-xs font-bold uppercase tracking-widest flex items-center gap-2 hover:bg-primary/20 transition-colors shadow-sm">
                   <span className="material-symbols-outlined text-[18px]">badge</span>
                   Acessar Módulo RH
@@ -229,6 +240,7 @@ export function SupervisorView({ employees, todasAsContas, appointments, service
                   <button onClick={() => setActiveTab('servicos')} className={`px-6 py-2 rounded-full text-xs font-bold tracking-wide uppercase whitespace-nowrap transition-all ${activeTab === 'servicos' ? 'bg-primary text-on-primary shadow-md' : 'text-on-surface-variant hover:text-primary'}`}>Serviços</button>
                   <button onClick={() => setActiveTab('clientes')} className={`px-6 py-2 rounded-full text-xs font-bold tracking-wide uppercase whitespace-nowrap transition-all ${activeTab === 'clientes' ? 'bg-primary text-on-primary shadow-md' : 'text-on-surface-variant hover:text-primary'}`}>Clientes</button>
                   <button onClick={() => setActiveTab('relatorios')} className={`px-6 py-2 rounded-full text-xs font-bold tracking-wide uppercase whitespace-nowrap transition-all ${activeTab === 'relatorios' ? 'bg-primary text-on-primary shadow-md' : 'text-on-surface-variant hover:text-primary'}`}>Relatórios</button>
+                  {modoSolo && <button onClick={() => setActiveTab('meuhorario')} className={`px-6 py-2 rounded-full text-xs font-bold tracking-wide uppercase whitespace-nowrap transition-all ${activeTab === 'meuhorario' ? 'bg-primary text-on-primary shadow-md' : 'text-on-surface-variant hover:text-primary'}`}>Meu Horário</button>}
                   <button onClick={() => setActiveTab('autoatendimento')} className={`px-6 py-2 rounded-full text-xs font-bold tracking-wide uppercase whitespace-nowrap transition-all ${activeTab === 'autoatendimento' ? 'bg-primary text-on-primary shadow-md' : 'text-on-surface-variant hover:text-primary'}`}>Totem & Autoatendimento</button>
                 </>
               ) : (
@@ -248,8 +260,11 @@ export function SupervisorView({ employees, todasAsContas, appointments, service
         />
       )}
 
+      {activeTab === 'meuhorario' && <MeuHorarioTab setToastMessage={setToastMessage} />}
+
       {activeTab === 'escala' && (
         <div className="space-y-8">
+          <AgendaAtalhos setToastMessage={setToastMessage} />
           <SupervisorEscalaTab
             papel="supervisor"
             employees={employees}

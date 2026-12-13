@@ -210,8 +210,12 @@ test.describe.serial('API — totem: participação, salas, identificação e an
     // E a confirmação pelo documento não escolhe uma das duas por conta própria
     const { data, livres } = await diaComHorarios(request, servicos.semSala.id);
     const slot = await reservarSlot(request, { data, horario: livres[0].horario, servicoIds: [servicos.semSala.id] });
-    const conf = await confirmar(request, (await slot.json()).sessionToken, { documento: telefone.replace(/\D/g, '') });
+    const { sessionToken } = await slot.json();
+    const conf = await confirmar(request, sessionToken, { documento: telefone.replace(/\D/g, '') });
     expect(conf.status(), await conf.text()).toBe(409);
+    // A recusa solta a reserva: o mesmo horário segurado não serve para testar outros CPFs/telefones
+    const outra = await confirmar(request, sessionToken, { documento: gerarCpfValido().replace(/\D/g, '') });
+    expect(outra.status(), await outra.text()).toBe(410);
   });
 
   test('identificação: a 11ª consulta em 10 minutos no mesmo dispositivo é bloqueada (429) sem dizer nada do cadastro', async ({ request }) => {
@@ -268,9 +272,29 @@ test.describe.serial('API — totem: participação, salas, identificação e an
     clientes.add(par.id);
     expect(par.cpf?.replace(/\D/g, '')).toBe(acompanhante.cpf.replace(/\D/g, ''));
 
-    // Na próxima vez, o mesmo CPF de acompanhante é ligado ao cadastro que já existe
-    const segunda = await reservarEConfirmar(request, servicos.casal, { nome: `Casal Outro ${sufixo()}`, telefone: fone(), acompanhantes: [{ nome: 'Outro Nome Qualquer', cpf: acompanhante.cpf }] }, 2);
+    // Na próxima vez, o mesmo CPF com o mesmo nome é ligado ao cadastro que já existe
+    const segunda = await reservarEConfirmar(request, servicos.casal, { nome: `Casal Outro ${sufixo()}`, telefone: fone(), acompanhantes: [acompanhante] }, 2);
     expect(segunda.ag.acompanhantes.map((a) => a.id)).toEqual([par.id]);
+    // O CPF de alguém digitado com outro nome não liga o cadastro dessa pessoa: vira um cadastro à parte
+    const terceira = await reservarEConfirmar(request, servicos.casal, { nome: `Casal Mais ${sufixo()}`, telefone: fone(), acompanhantes: [{ nome: `Outro Nome ${sufixo()}`, cpf: acompanhante.cpf }] }, 2);
+    expect(terceira.ag.acompanhantes.map((a) => a.id)).not.toContain(par.id);
+
+    // A equipe não muda o horário de um atendimento do casal sozinho (separaria o grupo)
+    const versao = (await prisma.agendamento.findUniqueOrThrow({ where: { id: principal.id } })).atualizadoEm.toISOString();
+    const remarcar = await request.put(`${api}/agendamentos/${principal.id}`, { headers: admin, data: { time: '15:00', version: versao } });
+    expect(remarcar.status(), await remarcar.text()).toBe(409);
+    // Cancelar a principal cancela os ligados; excluir a principal apaga os ligados
+    const cancelar = await request.patch(`${api}/agendamentos/${principal.id}/status`, { headers: admin, data: { status: 'cancelled', version: versao } });
+    expect(cancelar.status(), await cancelar.text()).toBe(200);
+    expect((await prisma.agendamento.findUniqueOrThrow({ where: { id: ligados[0].id } })).status).toBe('cancelled');
+    // Reativar a principal reativa o ligado (o horário dos dois ainda está livre)
+    const versaoCancelada = (await prisma.agendamento.findUniqueOrThrow({ where: { id: principal.id } })).atualizadoEm.toISOString();
+    const reativar = await request.patch(`${api}/agendamentos/${principal.id}/status`, { headers: admin, data: { status: 'scheduled', version: versaoCancelada } });
+    expect(reativar.status(), await reativar.text()).toBe(200);
+    expect((await prisma.agendamento.findUniqueOrThrow({ where: { id: ligados[0].id } })).status).toBe('scheduled');
+    const excluir = await request.delete(`${api}/agendamentos/${segunda.ag.id}`, { headers: admin });
+    expect(excluir.status(), await excluir.text()).toBe(200);
+    expect(await prisma.agendamento.count({ where: { reservaPrincipalId: segunda.ag.id } })).toBe(0);
   });
 
   test('grupo com preço por pessoa: o total é o preço vezes a quantidade escolhida', async ({ request }) => {

@@ -1,4 +1,4 @@
-import type { DiaEspecial } from '@shared/agenda';
+import type { AlmocoDoDia, AvisoFechado, DiaEspecial, HorarioDoDia } from '@shared/agenda';
 export type ExigenciaHabilidades = 'sempre' | 'apenas_totem' | 'desligado';
 export interface Habilidade { id: string; nome: string; ativa: boolean; servicosAtivos?: number; colaboradores?: number }
 export type Role = 'collaborator' | 'supervisor' | 'admin' | 'receptionist';
@@ -32,6 +32,10 @@ export interface ConfiguracaoEmpresa {
   horaLimiteAgendamento?: string | null;
   diasFuncionamento?: number[];
   diasEspeciais?: DiaEspecial[];
+  // Modo Solo: uma pessoa atende; a agenda segue o Meu Horário (domingo a sábado) e o almoço trocado por data
+  modoSolo?: boolean;
+  meuHorario?: HorarioDoDia[];
+  almocosDoDia?: AlmocoDoDia[];
   atualizadoEm?: string;
   // Só na config pública: a API tem provedor de WhatsApp para a confirmação da reserva
   whatsappAtivo?: boolean;
@@ -238,6 +242,11 @@ export interface AutoatendimentoConfig {
   limiteAgendamentosFuturos?: number;
   /** Presente quando o servidor exige o Cloudflare Turnstile na confirmação */
   turnstileSiteKey?: string;
+  /** Modo solo: o totem pula a escolha de profissional */
+  modoSolo?: boolean;
+  profissionalUnico?: { id: string; nome: string } | null;
+  /** Dias fechados de hoje a +14 dias (só datas e o aviso público) */
+  avisosFechados?: AvisoFechado[];
 }
 
 export interface AutoatendimentoReservaSession {

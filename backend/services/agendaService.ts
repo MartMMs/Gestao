@@ -263,14 +263,14 @@ export const vagasLivresSala = async (
   const { data, minutos: inicioMin } = partesNoFuso(inicio);
   const doDia = agendados ?? await agendamentosDoDia(db, data, { salaId: sala.id });
   let livres = sala.capacidade;
-  for (const t of blocosDoIntervalo(inicioMin, inicioMin + duracaoMin)) {
-    let ocupadas = ocupacaoSala(doDia, sala.id, t, t + INTERVALO_SLOT_TOTEM_MIN);
-    for (let vaga = 0; vaga < sala.capacidade; vaga += 1) {
-      const dono = await redisService.get(chaveVagaSala(data, t, sala.id, vaga));
-      if (dono && dono !== sessaoPropria) ocupadas += 1;
-    }
-    livres = Math.min(livres, sala.capacidade - ocupadas);
-  }
+  const blocos = blocosDoIntervalo(inicioMin, inicioMin + duracaoMin);
+  const vagas = Array.from({ length: sala.capacidade }, (_, vaga) => vaga);
+  // Todas as vagas de todos os blocos de uma vez: em sequência, a /disponibilidade faria centenas de idas ao Redis
+  const donos = await Promise.all(blocos.map((t) => Promise.all(vagas.map((vaga) => redisService.get(chaveVagaSala(data, t, sala.id, vaga))))));
+  blocos.forEach((t, i) => {
+    const seguras = donos[i].filter((dono) => dono && dono !== sessaoPropria).length;
+    livres = Math.min(livres, sala.capacidade - ocupacaoSala(doDia, sala.id, t, t + INTERVALO_SLOT_TOTEM_MIN) - seguras);
+  });
   return livres;
 };
 

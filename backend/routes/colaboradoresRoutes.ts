@@ -3,6 +3,8 @@ import { Router, Request } from 'express';
 import { Prisma } from '@prisma/client';
 import bcrypt from 'bcryptjs';
 import { prisma } from '../db';
+import { empresaPublica, getEmpresaConfig } from '../services/configService';
+import { registrarAuditoria } from '../lib/auditoria';
 import { redisService } from '../services/redisService';
 import { assinarToken, avisoTentativasSenha, chaveConferenciaSenha, getUsuario, revogarToken, tokenCsrfDaSessao, senhaAtualConfere, usuarioEhAdmin, usuarioEhSupervisor, usuarioGerenciaAgenda, verificarSupervisorToken, verificarToken, PAPEIS_VALIDOS, type Papel } from '../auth';
 import { HttpError, responderErro } from '../lib/http';
@@ -127,6 +129,18 @@ const lerCamposEscala = (body: Record<string, unknown>) => {
 export function createColaboradoresRouter(eventos: Eventos) {
   const router = Router();
   const notificar = () => eventos.notificarMudanca(ESCOPOS.equipe);
+  // Segundo profissional ativo: o Modo Solo deixa de fazer sentido e desliga sozinho (escala, RH e o Meu Horário
+  // ficam guardados; é só ligar de novo). updateMany com modoSolo no filtro: dois pedidos juntos desligam uma vez só
+  const desligarModoSoloSeEquipe = async (req: Request) => {
+    const profissionais = await prisma.colaborador.count({ where: { ativo: true, papel: { in: PAPEIS_ATENDIMENTO } } });
+    if (profissionais < 2) return;
+    const antes = await getEmpresaConfig();
+    const { count } = await prisma.configuracaoEmpresa.updateMany({ where: { id: 'default', modoSolo: true }, data: { modoSolo: false } });
+    if (!count) return;
+    const depois = await prisma.configuracaoEmpresa.findUniqueOrThrow({ where: { id: 'default' } });
+    await registrarAuditoria(req, { acao: 'empresa.modo_solo', alvo: 'Modo Solo (desligado ao ativar outro profissional)', antes, depois, campos: ['modoSolo'] });
+    eventos.emitirConfigEmpresa(empresaPublica(depois));
+  };
 
   router.get('/colaboradores', verificarToken, async (req, res) => {
     try {
@@ -195,6 +209,7 @@ export function createColaboradoresRouter(eventos: Eventos) {
         } as Prisma.ColaboradorCreateInput,
         include: { habilidadesCadastradas: SELECT_HABILIDADE },
       });
+      if (PAPEIS_ATENDIMENTO.includes(papel)) await desligarModoSoloSeEquipe(req);
       notificar();
       res.status(201).json(colaboradorComHabilidades(novoColaborador));
     } catch (error) {
@@ -307,6 +322,7 @@ export function createColaboradoresRouter(eventos: Eventos) {
       }
       // Senha provisória nova: os chutes contra a antiga não podem bloquear a pessoa de criar a dela
       if (dados.senha) await redisService.deleteKey(chaveConferenciaSenha(id));
+      if (dados.papel !== undefined) await desligarModoSoloSeEquipe(req);
       notificar();
       res.json(colaboradorPublico);
     } catch (error) {

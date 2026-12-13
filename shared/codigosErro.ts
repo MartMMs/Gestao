@@ -10,3 +10,6 @@ export const CODIGO_ESPERA = 'ESPERA';
 export const CODIGO_FORA_DO_HORARIO = 'FORA_DO_HORARIO';
 // PUT /empresa/config: outra pessoa salvou a config depois que esta tela carregou (manda a versao lida em `versao`)
 export const CODIGO_CONFIG_DESATUALIZADA = 'CONFIG_DESATUALIZADA';
+
+// Modo Solo pedido com mais de um profissional ativo (a resposta diz quantos e o que fazer)
+export const CODIGO_MODO_SOLO_EQUIPE = 'MODO_SOLO_EQUIPE';

@@ -35,11 +35,100 @@ export const horarioParaMinutos = (horario: string) => {
  * Horário de funcionamento da casa (ConfiguracaoEmpresa). `limite` = último horário em que um atendimento pode
  * começar (null = até o fechamento). `dias` = dias da semana abertos (0 = domingo ... 6 = sábado).
  */
-export type Funcionamento = { abertura: string; fechamento: string; limite: string | null; dias: number[]; especiais: DiaEspecial[] };
+export type Funcionamento = {
+  abertura: string; fechamento: string; limite: string | null; dias: number[]; especiais: DiaEspecial[];
+  // Modo solo: "Meu Horário" (um item por dia da semana, 0 = domingo) e almoço trocado numa data. Fora dele: null/[]
+  semana?: HorarioDoDia[] | null; almocos?: AlmocoDoDia[];
+};
+/** Um dia do Meu Horário: expediente e, se houver, a pausa para almoço */
+export type HorarioDoDia = { aberto: boolean; inicio: string; fim: string; almocoInicio: string | null; almocoFim: string | null };
+/** Almoço de uma data (vale no lugar do da semana); inicio/fim null = sem almoço nesse dia */
+export type AlmocoDoDia = { data: string; inicio: string | null; fim: string | null };
+export type Faixa = { inicio: string; fim: string };
+/** Fechamento que o link público mostra (dias seguidos com o mesmo aviso viram um período) */
+export type AvisoFechado = { dataInicio: string; dataFim: string; motivoPublico: string | null };
+export const LIMITE_MOTIVO_PUBLICO = 160;
 /** Exceção de uma data (AAAA-MM-DD): fechada o dia todo, ou aberta com horário próprio (vale mesmo em dia da semana fechado). */
 export type DiaEspecial = { data: string; fechado: boolean; abertura: string | null; fechamento: string | null; motivo: string | null };
 export const FUNCIONAMENTO_PADRAO: Funcionamento = {
-  abertura: '09:00', fechamento: '21:00', limite: null, dias: [0, 1, 2, 3, 4, 5, 6], especiais: [],
+  abertura: '09:00', fechamento: '21:00', limite: null, dias: [0, 1, 2, 3, 4, 5, 6], especiais: [], semana: null, almocos: [],
+};
+export const MAX_ALMOCOS_DO_DIA = 60;
+
+// Texto que vai para o link público: só texto puro, numa linha (sem tags nem caracteres de controle)
+export const textoPublico = (valor: unknown, limite = LIMITE_MOTIVO_PUBLICO): string | null => {
+  if (typeof valor !== 'string') return null;
+  // eslint-disable-next-line no-control-regex
+  const limpo = valor.replace(/<[^>]*>/g, ' ').replace(/[<>\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim();
+  return limpo ? limpo.slice(0, limite) : null;
+};
+
+// AAAA-MM-DD mais N dias (sem fuso: conta no calendário)
+export const somarDias = (data: string, dias: number) => {
+  const [ano, mes, dia] = data.split('-').map(Number);
+  return new Date(Date.UTC(ano, mes - 1, dia + dias)).toISOString().slice(0, 10);
+};
+
+export const lerHorarioDoDia = (bruto: unknown): HorarioDoDia | null => {
+  if (!bruto || typeof bruto !== 'object') return null;
+  const d = bruto as Record<string, unknown>;
+  const hora = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim() : null);
+  const almocoInicio = hora(d.almocoInicio);
+  const almocoFim = hora(d.almocoFim);
+  return {
+    aberto: d.aberto === true,
+    inicio: hora(d.inicio) ?? '',
+    fim: hora(d.fim) ?? '',
+    // Pausa só com as duas pontas
+    almocoInicio: almocoInicio && almocoFim ? almocoInicio : null,
+    almocoFim: almocoInicio && almocoFim ? almocoFim : null,
+  };
+};
+
+const NOME_DIA = (semana: number) => NOMES_DIAS_SEMANA[semana].charAt(0).toUpperCase() + NOMES_DIAS_SEMANA[semana].slice(1);
+
+// Confere um dia do Meu Horário; retorna a mensagem (com o nome do dia) ou null
+export const erroHorarioDoDia = (h: HorarioDoDia, semana: number): string | null => {
+  if (!h.aberto) return null;
+  const dia = NOME_DIA(semana);
+  if (!horarioValido(h.inicio) || !horarioValido(h.fim)) return `${dia}: informe o horário no formato HH:MM.`;
+  const inicio = horarioParaMinutos(h.inicio);
+  const fim = horarioParaMinutos(h.fim);
+  if (fim <= inicio) return `${dia}: o fim do expediente precisa ser depois do início.`;
+  if (inicio % INTERVALO_AGENDAMENTO_MIN !== 0) return `${dia}: o início precisa ser de ${INTERVALO_AGENDAMENTO_MIN} em ${INTERVALO_AGENDAMENTO_MIN} minutos (ex.: 08:00, 08:15).`;
+  if (h.almocoInicio === null) return null;
+  if (!horarioValido(h.almocoInicio) || !horarioValido(h.almocoFim)) return `${dia}: informe a pausa para almoço no formato HH:MM.`;
+  const almocoInicio = horarioParaMinutos(h.almocoInicio);
+  const almocoFim = horarioParaMinutos(h.almocoFim!);
+  if (almocoFim <= almocoInicio) return `${dia}: o fim do almoço precisa ser depois do começo.`;
+  if (almocoInicio < inicio || almocoFim > fim) return `${dia}: o almoço precisa ficar dentro do expediente (${h.inicio}–${h.fim}).`;
+  return null;
+};
+
+export const lerAlmocoDoDia = (bruto: unknown): AlmocoDoDia | null => {
+  if (!bruto || typeof bruto !== 'object') return null;
+  const d = bruto as Record<string, unknown>;
+  const hora = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim() : null);
+  const inicio = hora(d.inicio);
+  const fim = hora(d.fim);
+  return { data: typeof d.data === 'string' ? d.data : '', inicio: inicio && fim ? inicio : null, fim: inicio && fim ? fim : null };
+};
+
+export const erroAlmocoDoDia = (a: AlmocoDoDia): string | null => {
+  if (!dataValida(a.data)) return 'Escolha uma data válida para o almoço.';
+  if (a.inicio === null) return null;
+  if (!horarioValido(a.inicio) || !horarioValido(a.fim)) return 'Informe o almoço no formato HH:MM.';
+  if (horarioParaMinutos(a.fim!) <= horarioParaMinutos(a.inicio)) return 'O fim do almoço precisa ser depois do começo.';
+  return null;
+};
+
+// Meu Horário válido (7 dias, pelo menos um aberto, todos corretos) ou null: com lixo gravado direto no banco,
+// vale o horário de funcionamento comum (não pode fechar a agenda inteira por engano)
+export const lerSemana = (bruto: unknown): HorarioDoDia[] | null => {
+  if (!Array.isArray(bruto) || bruto.length !== 7) return null;
+  const semana = bruto.map(lerHorarioDoDia);
+  if (semana.some((h, i) => h === null || erroHorarioDoDia(h, i))) return null;
+  return (semana as HorarioDoDia[]).some((h) => h.aberto) ? semana as HorarioDoDia[] : null;
 };
 export const MAX_DIAS_ESPECIAIS = 120;
 export const NOMES_DIAS_SEMANA = ['domingo', 'segunda', 'terça', 'quarta', 'quinta', 'sexta', 'sábado'];
@@ -49,8 +138,39 @@ export const diaNoPlural = (semana: number) => `${semana === 0 || semana === 6 ?
 // Lê da config da empresa (ou de dados ainda não carregados): campo ausente ou inválido vale o padrão
 export const lerFuncionamento = (cfg?: {
   horaAbertura?: string | null; horaFechamento?: string | null; horaLimiteAgendamento?: string | null; diasFuncionamento?: number[] | null;
-  diasEspeciais?: unknown;
-} | null): Funcionamento => ({
+  diasEspeciais?: unknown; modoSolo?: boolean | null; meuHorario?: unknown; almocosDoDia?: unknown;
+} | null): Funcionamento => {
+  const base = lerFuncionamentoSemanal(cfg);
+  if (cfg?.modoSolo !== true) return base;
+  return comMeuHorario(base, lerSemana(cfg.meuHorario), lerAlmocos(cfg.almocosDoDia));
+};
+
+// Almoços por data válidos (lixo gravado direto no banco é ignorado)
+export const lerAlmocos = (bruto: unknown): AlmocoDoDia[] => (Array.isArray(bruto)
+  ? bruto.map(lerAlmocoDoDia).filter((a): a is AlmocoDoDia => a !== null && !erroAlmocoDoDia(a))
+  : []);
+
+/**
+ * Modo solo: o Meu Horário toma o lugar do horário da semana (dias abertos e, fora de uma data, do começo mais cedo
+ * ao fim mais tarde, para a altura da grade). Sem Meu Horário configurado, vale o horário comum com os almoços do dia
+ */
+export const comMeuHorario = (base: Funcionamento, semana: HorarioDoDia[] | null, almocos: AlmocoDoDia[]): Funcionamento => {
+  if (!semana) return { ...base, semana: null, almocos };
+  const abertos = semana.filter((h) => h.aberto);
+  const menor = (lista: string[]) => lista.reduce((a, b) => (horarioParaMinutos(b) < horarioParaMinutos(a) ? b : a));
+  const maior = (lista: string[]) => lista.reduce((a, b) => (horarioParaMinutos(b) > horarioParaMinutos(a) ? b : a));
+  return {
+    ...base,
+    abertura: abertos.length ? menor(abertos.map((h) => h.inicio)) : base.abertura,
+    fechamento: abertos.length ? maior(abertos.map((h) => h.fim)) : base.fechamento,
+    limite: null,
+    dias: semana.flatMap((h, i) => (h.aberto ? [i] : [])),
+    semana,
+    almocos,
+  };
+};
+
+const lerFuncionamentoSemanal = (cfg?: Parameters<typeof lerFuncionamento>[0]): Funcionamento => ({
   abertura: horarioValido(cfg?.horaAbertura) ? cfg.horaAbertura : FUNCIONAMENTO_PADRAO.abertura,
   fechamento: horarioValido(cfg?.horaFechamento) ? cfg.horaFechamento : FUNCIONAMENTO_PADRAO.fechamento,
   limite: horarioValido(cfg?.horaLimiteAgendamento) ? cfg.horaLimiteAgendamento : null,
@@ -61,6 +181,8 @@ export const lerFuncionamento = (cfg?: {
     ? (cfg.diasEspeciais as unknown[]).map(lerDiaEspecial).filter((d): d is DiaEspecial => d !== null && !erroDiaEspecial(d))
       .sort((a, b) => a.data.localeCompare(b.data))
     : [],
+  semana: null,
+  almocos: [],
 });
 
 // Lê um dia especial vindo do banco ou do corpo da requisição (só os campos conhecidos); null se não for objeto
@@ -74,7 +196,8 @@ export const lerDiaEspecial = (bruto: unknown): DiaEspecial | null => {
     fechado,
     abertura: fechado ? null : texto(d.abertura),
     fechamento: fechado ? null : texto(d.fechamento),
-    motivo: texto(d.motivo)?.slice(0, 80) ?? null,
+    // Aparece no link público (aviso de fechado): texto puro
+    motivo: textoPublico(d.motivo),
   };
 };
 
@@ -94,11 +217,41 @@ export const erroDiaEspecial = (d: DiaEspecial): string | null => {
  * Horário que vale numa data: o dia especial dela, se houver, senão o horário da semana.
  * Dia especial aberto vale a abertura/fechamento dele (sem "último horário": até o fechamento).
  */
-export const funcionamentoNaData = (f: Funcionamento, data: string): Funcionamento & { especial: DiaEspecial | null } => {
+export const funcionamentoNaData = (f: Funcionamento, data: string): Funcionamento & { especial: DiaEspecial | null; almoco: Faixa | null } => {
   const especial = f.especiais.find((d) => d.data === data) ?? null;
-  if (!especial) return { ...f, especial: null };
-  if (especial.fechado) return { ...f, dias: f.dias.filter((d) => d !== diaDaSemana(data)), especial };
-  return { ...f, abertura: especial.abertura!, fechamento: especial.fechamento!, limite: null, dias: [0, 1, 2, 3, 4, 5, 6], especial };
+  // Almoço trocado nesta data vale no lugar do da semana ("sem almoço hoje" = nenhum)
+  const trocado = f.almocos?.find((a) => a.data === data);
+  const almocoDe = (daSemana: Faixa | null): Faixa | null => (trocado ? (trocado.inicio && trocado.fim ? { inicio: trocado.inicio, fim: trocado.fim } : null) : daSemana);
+  if (especial?.fechado) return { ...f, dias: f.dias.filter((d) => d !== diaDaSemana(data)), especial, almoco: null };
+  if (especial) return { ...f, abertura: especial.abertura!, fechamento: especial.fechamento!, limite: null, dias: [0, 1, 2, 3, 4, 5, 6], especial, almoco: almocoDe(null) };
+  const dia = f.semana?.[diaDaSemana(data)];
+  if (!dia) return { ...f, especial: null, almoco: almocoDe(null) };
+  if (!dia.aberto) return { ...f, especial: null, almoco: null };
+  return {
+    ...f, abertura: dia.inicio, fechamento: dia.fim, limite: null, especial: null,
+    almoco: almocoDe(dia.almocoInicio && dia.almocoFim ? { inicio: dia.almocoInicio, fim: dia.almocoFim } : null),
+  };
+};
+
+// Pausa para almoço que o atendimento (início + duração) invade nessa data, ou null
+export const almocoNoHorario = (f: Funcionamento, data: string, horario: string, duracaoMin: number): Faixa | null => {
+  const { almoco } = funcionamentoNaData(f, data);
+  const inicio = horarioParaMinutos(horario);
+  return almoco && intervalosSobrepoem(inicio, inicio + duracaoMin, horarioParaMinutos(almoco.inicio), horarioParaMinutos(almoco.fim)) ? almoco : null;
+};
+
+// Dias fechados (dia especial fechado) de hoje até `dias` à frente, juntando datas seguidas com o mesmo aviso.
+// Só datas e o aviso público: nada de clientes nem dados internos
+export const avisosDeFechamento = (f: Funcionamento, hoje: string, dias = 14): AvisoFechado[] => {
+  const ate = somarDias(hoje, dias);
+  const avisos: AvisoFechado[] = [];
+  for (const d of f.especiais.filter((e) => e.fechado && e.data >= hoje && e.data <= ate)) {
+    const ultimo = avisos[avisos.length - 1];
+    const motivoPublico = textoPublico(d.motivo);
+    if (ultimo && somarDias(ultimo.dataFim, 1) === d.data && ultimo.motivoPublico === motivoPublico) ultimo.dataFim = d.data;
+    else avisos.push({ dataInicio: d.data, dataFim: d.data, motivoPublico });
+  }
+  return avisos;
 };
 
 // A casa abre nessa data (dia da semana aberto, sem dia especial fechado; ou dia especial aberto)
@@ -137,6 +290,13 @@ export const validarFuncionamento = (f: Funcionamento): string | null => {
   if (f.especiais.length > MAX_DIAS_ESPECIAIS) return `No máximo ${MAX_DIAS_ESPECIAIS} dias especiais.`;
   if (new Set(f.especiais.map((d) => d.data)).size !== f.especiais.length) return 'Há mais de um dia especial na mesma data.';
   for (const d of f.especiais) { const e = erroDiaEspecial(d); if (e) return e; }
+  if (f.semana) {
+    if (f.semana.length !== 7) return 'Preencha o Meu Horário dos 7 dias da semana.';
+    for (const [i, h] of f.semana.entries()) { const e = erroHorarioDoDia(h, i); if (e) return e; }
+    if (!f.semana.some((h) => h.aberto)) return 'Deixe pelo menos um dia aberto no Meu Horário.';
+  }
+  if ((f.almocos?.length ?? 0) > MAX_ALMOCOS_DO_DIA) return `No máximo ${MAX_ALMOCOS_DO_DIA} almoços em datas específicas.`;
+  for (const a of f.almocos ?? []) { const e = erroAlmocoDoDia(a); if (e) return e; }
   return null;
 };
 
@@ -233,6 +393,8 @@ export const validarHorarioAgendamento = (
   if (inicio + duracaoMin > fecha) {
     return `Este agendamento termina depois do fechamento (${f.fechamento}). Escolha um horário mais cedo.`;
   }
+  const almoco = almocoNoHorario(semanal, data, horario, duracaoMin);
+  if (almoco) return `Este horário cai na pausa para almoço (${almoco.inicio}–${almoco.fim}). Escolha outro horário.`;
   if (agora) {
     const atual = partesNoFuso(agora);
     if (data < atual.data || (data === atual.data && inicio < atual.minutos)) {
@@ -246,3 +408,8 @@ export const intervalosSobrepoem = (inicioA: number, fimA: number, inicioB: numb
   inicioA < fimB && inicioB < fimA;
 
 // Datas para exibição: shared/datasBR.ts (formatarDataBR e afins)
+
+// "AAAA-MM-DD" → "DD/MM" (avisos curtos de fechado)
+export const ddmm = (data: string) => `${data.slice(8, 10)}/${data.slice(5, 7)}`;
+export const periodoBR = (a: { dataInicio: string; dataFim: string }) =>
+  a.dataInicio === a.dataFim ? ddmm(a.dataInicio) : `${ddmm(a.dataInicio)} a ${ddmm(a.dataFim)}`;

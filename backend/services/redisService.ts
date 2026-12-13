@@ -111,6 +111,8 @@ class RedisManager {
     try {
       this.client = new Redis(redisUrl, {
         maxRetriesPerRequest: 1,
+        // Junta os comandos do mesmo ciclo num envio só (ex.: as vagas da sala na /disponibilidade)
+        enableAutoPipelining: true,
         enableReadyCheck: true,
         connectTimeout: 2000,
         // Em produção tenta reconectar para sempre; em desenvolvimento desiste e usa a memória

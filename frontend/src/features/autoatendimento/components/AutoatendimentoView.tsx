@@ -98,12 +98,16 @@ export function AutoatendimentoView({ onExitToPortal }: AutoatendimentoViewProps
       }).catch(() => { /* mantém o catálogo atual; o próximo evento tenta de novo */ });
     });
 
+    // O aviso traz só a config do totem: modo solo e dias fechados (vindos da empresa) ficam como estavam
     socket.on('autoatendimento:config_atualizada', (newConfig) => {
-      if (mounted) setConfig(newConfig);
+      if (mounted) setConfig((atual) => ({ ...atual, ...newConfig }));
     });
 
     socket.on('empresa:config_atualizada', (newEmpresa) => {
-      if (mounted) setEmpresa(newEmpresa);
+      if (!mounted) return;
+      setEmpresa(newEmpresa);
+      // Dias fechados e modo solo saem de /autoatendimento/config: busca de novo
+      fetchAutoatendimentoConfig().then((c) => { if (mounted && c) setConfig(c); }).catch(() => { /* mantém a atual */ });
     });
 
     return () => {
@@ -428,6 +432,9 @@ export function AutoatendimentoView({ onExitToPortal }: AutoatendimentoViewProps
                   service={selectedService || selectedServices[0]}
                   pessoas={pessoas}
                   tempoLockMinutos={config?.tempoLockMinutos ?? 10}
+                  modoSolo={Boolean(config?.modoSolo)}
+                  avisosFechados={config?.avisosFechados ?? []}
+                  empresa={empresa}
                   onSlotReserved={handleSlotReserved}
                   onBack={handleStepBackFromSchedule}
                 />

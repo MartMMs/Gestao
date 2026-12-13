@@ -34,5 +34,5 @@ Sistema de gestão de spa/clínica (agenda, bloqueios, equipe, escala, clientes,
 ## Convenções
 
 - Mudança de schema → nova migration Prisma + mencionar no README ("Antes de subir esta versão").
-- Nunca colocar nome de autor em termos, rodapé ou créditos do produto.
+- Nunca colocar nome de autor em termos, rodapé ou créditos do produto. Exceção: o selo "by Kore" (`ByKoreBadge`) é a marca da plataforma, não autoria.
 - Falha em massa de login nos e2e locais geralmente é ambiente (banco/senha do CI), não bug.

@@ -44,7 +44,9 @@ export const getEmpresaConfig = () => prisma.configuracaoEmpresa.upsert({
 const CAMPOS_EMPRESA_PUBLICOS = [
   'id', 'nomeEmpresa', 'segmento', 'slogan', 'icone', 'termoAtendimento', 'termoProfissional', 'termoEspaco', 'termoServico',
   'telefoneContato', 'emailContato', 'endereco', 'corTemaPrimaria', 'usarComissao', 'exigirAnamnese', 'exigenciaHabilidades', 'horaAbertura',
-  'horaFechamento', 'horaLimiteAgendamento', 'diasFuncionamento', 'diasEspeciais', 'atualizadoEm',
+  'horaFechamento', 'horaLimiteAgendamento', 'diasFuncionamento', 'diasEspeciais',
+  // Horário de atendimento (expediente e almoço) é o que o totem e a grade precisam para oferecer horários: público
+  'modoSolo', 'meuHorario', 'almocosDoDia', 'atualizadoEm',
 ] as const satisfies readonly (keyof ConfiguracaoEmpresa)[];
 
 export type EmpresaPublica = Pick<ConfiguracaoEmpresa, (typeof CAMPOS_EMPRESA_PUBLICOS)[number]> & { whatsappAtivo: boolean };

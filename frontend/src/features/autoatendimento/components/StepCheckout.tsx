@@ -139,7 +139,7 @@ export function StepCheckout({
   return (
     <div className="space-y-6">
       <div className="text-center max-w-xl mx-auto space-y-2">
-        <span className="text-xs font-bold tracking-[0.2em] uppercase text-primary bg-primary/10 px-3 py-1 rounded-full">
+        <span className="inline-block max-w-full text-center text-xs font-bold tracking-[0.2em] uppercase text-primary bg-primary/10 px-3 py-1 rounded-2xl">
           Etapa 4 de 4 · {isSemPagamento ? 'Confirmação do Agendamento' : 'Garantia da Reserva'}
         </span>
         <h2 className="text-2xl sm:text-3xl font-headline text-primary">
@@ -172,6 +172,15 @@ export function StepCheckout({
               <span className="text-on-surface-variant uppercase text-xs font-bold block">Produtos / Serviços</span>
               <span className="font-bold text-on-surface text-sm">{reservation.servicoNome} ({reservation.duracao} min)</span>
             </div>
+            {(reservation.pessoas ?? 1) > 1 && (
+              <div>
+                <span className="text-on-surface-variant uppercase text-xs font-bold block">Pessoas</span>
+                <span className="font-bold text-on-surface">
+                  {reservation.pessoas} pessoas
+                  {!!clientData.acompanhantes?.length && ` (com ${clientData.acompanhantes.map((a) => a.nome).join(', ')})`}
+                </span>
+              </div>
+            )}
             <div>
               <span className="text-on-surface-variant uppercase text-xs font-bold block">Data & Horário</span>
               <span className="font-bold text-primary text-sm">{dataHumana(reservation.data)} às {reservation.horario}</span>

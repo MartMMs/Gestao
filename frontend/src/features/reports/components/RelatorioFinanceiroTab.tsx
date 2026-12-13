@@ -46,6 +46,8 @@ const ACAO_ROTULO: Record<string, string> = {
   'habilidade.reativada': 'Habilidade reativada',
   'habilidade.arquivada': 'Habilidade arquivada',
   'empresa.horario': 'Horário de funcionamento',
+  'empresa.modo_solo': 'Modo Solo',
+  'empresa.meu_horario': 'Meu Horário',
   'cliente.anamnese': 'Ficha de anamnese',
   'formulario.anamnese': 'Formulário de anamnese alterado',
   'formulario.preset': 'Modelo de formulário do segmento carregado',
@@ -84,6 +86,10 @@ const CAMPO_ROTULO: Record<string, string> = {
   horaFechamento: 'fechamento',
   horaLimiteAgendamento: 'último horário',
   diasFuncionamento: 'dias de funcionamento',
+  diasEspeciais: 'dias especiais e fechados',
+  modoSolo: 'Modo Solo',
+  meuHorario: 'Meu Horário',
+  almocosDoDia: 'almoço do dia',
   conectado: 'conectado',
   quantidade: 'modelos configurados',
   pedeConfirmacao: 'pedir confirmação',
@@ -106,6 +112,17 @@ const valorLegivel = (campo: string, v: unknown) => {
   if (campo === 'status') return v === 'scheduled' ? 'Agendado' : STATUS_ROTULO[String(v)] ?? String(v);
   if (campo === 'exigenciaHabilidades') return ({ sempre: 'exigir sempre', apenas_totem: 'só no totem', desligado: 'desligado' } as Record<string, string>)[String(v)] ?? String(v);
   if (campo === 'modoElegibilidade') return ({ livre: 'qualquer profissional', cargo: 'por cargo', habilidade: 'por habilidade', profissional: 'profissionais escolhidos' } as Record<string, string>)[String(v)] ?? String(v);
+  // Listas de horários em texto: "Seg 09:00–18:00 (almoço 12:00–13:00)", "25/12 fechado (Feriado)", "15/12 sem almoço"
+  const dm = (d: string) => `${d.slice(8, 10)}/${d.slice(5, 7)}`;
+  if (campo === 'meuHorario' && Array.isArray(v)) {
+    return v.map((h, i) => `${['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'][i]} ${h?.aberto ? `${h.inicio}–${h.fim}${h.almocoInicio ? ` (almoço ${h.almocoInicio}–${h.almocoFim})` : ''}` : 'fechado'}`).join('; ') || 'nenhum';
+  }
+  if (campo === 'almocosDoDia' && Array.isArray(v)) {
+    return v.map((a) => `${dm(String(a?.data))} ${a?.inicio ? `${a.inicio}–${a.fim}` : 'sem almoço'}`).join('; ') || 'nenhum';
+  }
+  if (campo === 'diasEspeciais' && Array.isArray(v)) {
+    return v.map((d) => `${dm(String(d?.data))} ${d?.fechado ? 'fechado' : `${d?.abertura}–${d?.fechamento}`}${d?.motivo ? ` (${d.motivo})` : ''}`).join('; ') || 'nenhum';
+  }
   if (Array.isArray(v)) return v.length ? v.join(', ') : 'nenhuma';
   return String(v);
 };

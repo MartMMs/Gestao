@@ -172,7 +172,7 @@ export function StepIdentification({ reservation, nomeEmpresa, segmento, whatsap
   return (
     <form onSubmit={handleSubmit} className="space-y-6">
       <div className="text-center max-w-xl mx-auto space-y-2">
-        <span className="text-xs font-bold tracking-[0.2em] uppercase text-primary bg-primary/10 px-3 py-1 rounded-full">
+        <span className="inline-block max-w-full text-center text-xs font-bold tracking-[0.2em] uppercase text-primary bg-primary/10 px-3 py-1 rounded-2xl">
           Etapa 3 de 4 · {saude ? 'Identificação e Saúde' : 'Identificação'}
         </span>
         <h2 className="text-2xl sm:text-3xl font-headline text-primary">
@@ -244,7 +244,7 @@ export function StepIdentification({ reservation, nomeEmpresa, segmento, whatsap
       {fase === 'novo' && (
       <>
       {avisoLimite && <p role="status" className="text-xs text-on-surface-variant">Não conseguimos consultar seu cadastro agora. Preencha seus dados abaixo para continuar.</p>}
-      <button type="button" onClick={usarOutroDocumento} className="text-xs font-bold text-primary underline">Usar outro CPF/telefone</button>
+      <button type="button" onClick={usarOutroDocumento} className="min-h-11 -ml-1 px-1 text-xs font-bold text-primary underline">Usar outro CPF/telefone</button>
       {/* Dados de Contato */}
       <div className="bg-surface-container-lowest border border-outline-variant/25 rounded-2xl p-5 sm:p-6 shadow-sm space-y-4">
         <h3 className="text-sm font-bold uppercase tracking-wider text-primary flex items-center gap-2">

@@ -1,6 +1,6 @@
 import { test, expect, type APIRequestContext } from '@playwright/test';
 import { PrismaClient } from '@prisma/client';
-import { CONTAS, apagarClienteDeTeste, apiBase, authHeaders, diaFuturo, loginPelaTela, nomeClienteTeste } from './credenciais';
+import { CONTAS, apagarClienteDeTeste, apiBase, authHeaders, diaFuturo, gerarCpfValido, loginPelaTela, nomeClienteTeste } from './credenciais';
 
 const JSON_FICHA = '__ANAMNESE_JSON__:{"alergia":"Lavanda"}';
 type ClienteApi = { id: string; nome: string; observacao: string | null; temAnamnese: boolean; acessoSaude?: boolean };
@@ -23,6 +23,9 @@ test.describe('Ficha: acessoSaude e privacidade por papel (API)', () => {
     const equipe = (await (await request.get(`${apiBase()}/colaboradores`, { headers: await authHeaders(request, CONTAS.admin) })).json()) as Array<{ id: string; email?: string }>;
     const helenaId = equipe.find((e) => e.email === CONTAS.colaboradora)!.id;
     const perto = nomeClienteTeste('BancaTeste Perto');
+    // Telefone e CPF próprios: fixos, colidiam com outro teste que importa ao mesmo tempo (422)
+    const cpfPerto = gerarCpfValido();
+    const fonePerto = `119${String(Math.floor(Math.random() * 1e8)).padStart(8, '0')}`;
     const longe = nomeClienteTeste('BancaTeste Longe');
     const proprio = nomeClienteTeste('BancaTeste Proprio');
     const marcar = async (headers: Record<string, string>, corpo: Record<string, unknown>, dias: number[]) => {
@@ -33,7 +36,7 @@ test.describe('Ficha: acessoSaude e privacidade por papel (API)', () => {
       throw new Error(`sem horário: ${JSON.stringify(corpo)}`);
     };
     try {
-      expect((await request.post(`${apiBase()}/clientes/importar`, { headers: sup, data: { linhas: [{ nome: perto, telefone: '(11) 98888-7766', cpf: '52998224725' }, { nome: longe }], confirmar: true } })).status()).toBe(201);
+      expect((await request.post(`${apiBase()}/clientes/importar`, { headers: sup, data: { linhas: [{ nome: perto, telefone: fonePerto, cpf: cpfPerto }, { nome: longe }], confirmar: true } })).status()).toBe(201);
       const todos = await lista(request, CONTAS.supervisor);
       const cPerto = todos.find((c) => c.nome === perto)!;
       const cLonge = todos.find((c) => c.nome === longe)!;
@@ -47,7 +50,7 @@ test.describe('Ficha: acessoSaude e privacidade por papel (API)', () => {
       const h = (id: string) => daHelena.find((c) => c.id === id);
       expect(h(cPerto.id)?.acessoSaude, 'perto').toBe(true);
       expect(h(cPerto.id)?.observacao).toContain('Lavanda');
-      expect((h(cPerto.id) as { telefone?: string })?.telefone, 'colaboradora vê telefone mascarado').toMatch(/^\(\*\*\) \*\*\*\*\*-\*\*66$/);
+      expect((h(cPerto.id) as { telefone?: string })?.telefone, 'colaboradora vê telefone mascarado').toBe(`(**) *****-**${fonePerto.slice(-2)}`);
       expect(h(cLonge.id)?.acessoSaude, 'longe (>7 dias)').toBe(false);
       expect(h(cLonge.id)?.observacao ?? null).toBeNull();
       // Colaboradora tentando editar cliente fora da janela recebe 403 (corrige IDOR Item 1)
@@ -66,8 +69,8 @@ test.describe('Ficha: acessoSaude e privacidade por papel (API)', () => {
       expect(rec.every((c) => c.acessoSaude === false), 'recepção').toBe(true);
       const recPerto = rec.find((c) => c.id === cPerto.id) as { telefone?: string; cpf?: string } | undefined;
       // A1: Recepção vê telefone completo para ligar ao cliente, mas CPF segue mascarado
-      expect(recPerto?.telefone).toBe('11988887766'); // a API guarda só dígitos; a tela formata
-      expect(recPerto?.cpf).toBe('***.***.***-25');
+      expect(recPerto?.telefone).toBe(fonePerto); // a API guarda só dígitos; a tela formata
+      expect(recPerto?.cpf).toBe(`***.***.***-${cpfPerto.slice(-2)}`);
 
       // A2: Recepção atualiza a ficha no balcão sem ver a nota médica anterior e sem apagá-la
       const attRec = await request.put(`${apiBase()}/clientes/${cLonge.id}`, {

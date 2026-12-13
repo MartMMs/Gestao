@@ -62,6 +62,7 @@ export const config = {
   totemMaxReservasPorIp: Number(process.env.TOTEM_MAX_RESERVAS_POR_IP) || 5,
   // Teto diário por IP: o de 10 min sozinho deixa um robô lotar a agenda num dia. O totem da recepção (todos os
   // clientes atrás do mesmo IP) pode precisar de um valor maior
+  totemMaxIdentificacoesPorIp: inteiroPositivo(process.env.TOTEM_MAX_IDENTIFICACOES_POR_IP, 10),
   totemMaxReservasPorIpDia: inteiroPositivo(process.env.TOTEM_MAX_RESERVAS_POR_IP_DIA, 40),
   // Confirmações de reserva por telefone a cada 10 min (um trote troca de IP, mas repete o número)
   totemMaxConfirmacoesPorTelefone: inteiroPositivo(process.env.TOTEM_MAX_CONFIRMACOES_POR_TELEFONE, 3),

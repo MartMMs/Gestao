@@ -20,7 +20,7 @@ Aplicacao full-stack para gestao de agendamentos, bloqueios, equipe, clientes e 
 
 > **Antes de subir esta versao:** faca backup do banco e rode `cd backend && npx prisma migrate deploy`
 > (migrations de auditoria, comissao proporcional, troca de senha obrigatoria, consentimento do totem, usuario de acesso,
-> horario padrao do colaborador `turnoPadrao` referencia de pagamento `referenciaPagamento`, horario de funcionamento da empresa, folga de dia inteiro 00:00-23:59, mensagens de lembrete do WhatsApp `mensagensLembrete` e confirmação/opt-out do WhatsApp `lembretePedeConfirmacao`, `naoReceberWhatsapp`, `clienteAvisouAusenciaEm`; habilidades cadastradas `20261121120000_habilidades`: tabela `Habilidade`, vinculos com colaboradores e servicos copiados das listas de texto antigas, que ficam intactas no banco, e `exigenciaHabilidades`, padrao `sempre`, igual ao comportamento anterior; dias especiais do horario de funcionamento `20261124170000_dias_especiais`: coluna `diasEspeciais`, lista vazia por padrao, sem mudar o horario atual; formulario de anamnese configuravel `20261126120000_formulario_anamnese`: tabelas `CampoFormulario` e `FichaPreenchida` e coluna `formularioVersao`, so acrescenta, as fichas antigas ficam como estao e no primeiro uso as perguntas nascem do modelo do segmento da empresa, as mesmas que o totem ja fazia; participacao e sala do servico `20261203120000_servico_participacao`: colunas `visivelNoTotem`, `usaSala`, `minPessoas`, `maxPessoas`, `profissionalPorPessoa`, `precoPorPessoa` e `pedirDadosAcompanhantes`, so acrescenta; servicos que ja existem ficam com `usaSala` ligado (mesmo comportamento de antes) e os novos nascem sem sala; reserva para mais de uma pessoa `20261203130000_agendamento_pessoas`: colunas `quantidadePessoas` e `reservaPrincipalId` em `Agendamento` e tabela `_AgendamentoAcompanhantes` (cadastro de quem vem junto), so acrescenta; anti-trote do autoatendimento `20261213120000_blindagem_autoatendimento`: colunas `bloqueadoAutoatendimento` (falso), `bloqueadoMotivo` e `bloqueadoEm` em `Cliente` e `limiteAgendamentosFuturos` (padrao 2, 0 desliga) em `ConfiguracaoAutoatendimento`, so acrescenta; nenhuma extensao nova do Postgres (a concorrencia da agenda continua nas travas `pg_advisory_xact_lock`)).
+> horario padrao do colaborador `turnoPadrao` referencia de pagamento `referenciaPagamento`, horario de funcionamento da empresa, folga de dia inteiro 00:00-23:59, mensagens de lembrete do WhatsApp `mensagensLembrete` e confirmação/opt-out do WhatsApp `lembretePedeConfirmacao`, `naoReceberWhatsapp`, `clienteAvisouAusenciaEm`; habilidades cadastradas `20261121120000_habilidades`: tabela `Habilidade`, vinculos com colaboradores e servicos copiados das listas de texto antigas, que ficam intactas no banco, e `exigenciaHabilidades`, padrao `sempre`, igual ao comportamento anterior; dias especiais do horario de funcionamento `20261124170000_dias_especiais`: coluna `diasEspeciais`, lista vazia por padrao, sem mudar o horario atual; formulario de anamnese configuravel `20261126120000_formulario_anamnese`: tabelas `CampoFormulario` e `FichaPreenchida` e coluna `formularioVersao`, so acrescenta, as fichas antigas ficam como estao e no primeiro uso as perguntas nascem do modelo do segmento da empresa, as mesmas que o totem ja fazia; participacao e sala do servico `20261203120000_servico_participacao`: colunas `visivelNoTotem`, `usaSala`, `minPessoas`, `maxPessoas`, `profissionalPorPessoa`, `precoPorPessoa` e `pedirDadosAcompanhantes`, so acrescenta; servicos que ja existem ficam com `usaSala` ligado (mesmo comportamento de antes) e os novos nascem sem sala; reserva para mais de uma pessoa `20261203130000_agendamento_pessoas`: colunas `quantidadePessoas` e `reservaPrincipalId` em `Agendamento` e tabela `_AgendamentoAcompanhantes` (cadastro de quem vem junto), so acrescenta; anti-trote do autoatendimento `20261213120000_blindagem_autoatendimento`: colunas `bloqueadoAutoatendimento` (falso), `bloqueadoMotivo` e `bloqueadoEm` em `Cliente` e `limiteAgendamentosFuturos` (padrao 2, 0 desliga) em `ConfiguracaoAutoatendimento`, so acrescenta; Modo Solo `20261214120000_modo_solo`: colunas `modoSolo` (falso), `meuHorario` e `almocosDoDia` (listas vazias) em `ConfiguracaoEmpresa`, so acrescenta, nada muda ate alguem ligar o Modo Solo; nenhuma extensao nova do Postgres (a concorrencia da agenda continua nas travas `pg_advisory_xact_lock`)).
 > **Anti-trote (opcional):** para o desafio anti-robo do totem defina `TURNSTILE_SECRET_KEY` e `TURNSTILE_SITE_KEY` (Cloudflare Turnstile) e libere
 > `https://challenges.cloudflare.com` em `script-src` e `frame-src` da CSP do `agendar.` (ja no `docs/nginx-https.conf.example`). Sem as chaves o
 > totem funciona como antes (em producao o servidor avisa no log). O teto de 2 agendamentos futuros por telefone vale logo apos a migration:
@@ -152,6 +152,26 @@ no proprio endereco (`/api`):
 Teste local dos dois fluxos: `npm run dev:all` e abra `http://autoatendimento.localhost:3000` (so o totem; qualquer
 caminho, inclusive `/login`, abre o inicio do totem) e `http://localhost:3000` (portal). Em DEV `/totem` tambem abre o totem.
 Use subdominio, nao caminho (`painel.x.com/agendar`): so outra origem isola a sessao da equipe.
+
+## Subir na VPS 24/7 (Cloudflare Tunnel)
+
+Independe do seu PC. Nenhuma porta web fica aberta na VPS: o `cloudflared` entrega o trafego ao nginx em `127.0.0.1:80`.
+
+1. Contrate uma VPS **Ubuntu 24.04 LTS** (amd64 ou arm64) com acesso root por SSH.
+2. No **Cloudflare Zero Trust** (Networks > Tunnels), crie um tunel e publique `painel.SEUDOMINIO` e `agendar.SEUDOMINIO`
+   para `http://127.0.0.1:80`. Guarde o token do tunel.
+3. Na VPS, como root:
+   ```bash
+   curl -fsSLO https://raw.githubusercontent.com/<voce>/<repo>/master/scripts/setup-vps.sh   # ou copie o arquivo
+   DOMINIO=suaempresa.com.br REPO_URL=https://github.com/<voce>/<repo>.git CLOUDFLARE_TUNNEL_TOKEN=<token> bash setup-vps.sh
+   ```
+   O script e idempotente: instala Node 22, PostgreSQL (`kore_prod`, senha gerada na hora), Redis, nginx e `cloudflared`,
+   cria o `.env` (segredos com `openssl rand -hex 32`, sem sobrescrever um existente), aplica migrations, gera o build,
+   sobe o servico `kore-api` e confere `/health` (200) e o isolamento do `agendar.` (`/api/clientes` 404).
+
+Arquivos: `docs/systemd/kore-api.service.example`, `docs/nginx-vps-tunnel.conf.example`. Backup diario:
+`scripts/backup-postgres.sh` (gzip, 14 dias, `RCLONE_REMOTE` opcional para R2). Atualizacoes:
+`SERVICO_API=kore-api ./scripts/deploy-producao.sh`.
 
 ## Apresentacao pelo Cloudflare Tunnel (sistema rodando no seu PC)
 
