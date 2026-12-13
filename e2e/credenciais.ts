@@ -26,6 +26,12 @@ export async function loginPelaTela(page: Page, email: string, senha = E2E_PASSW
   await expect(page.getByText('Carregando dados do sistema...')).toBeHidden({ timeout: 90_000 });
 }
 
+// Janela padrão "Descartar alterações?" (fechar formulário com algo preenchido)
+export const janelaDescartar = (page: Page) => page.getByRole('dialog', { name: 'Descartar alterações?' });
+export async function descartarAlteracoes(page: Page) {
+  await janelaDescartar(page).getByRole('button', { name: 'Descartar e fechar' }).click();
+}
+
 // CPF aleatório com dígitos verificadores válidos (a API recusa CPFs inválidos)
 export function gerarCpfValido(): string {
   const base = Array.from({ length: 9 }, () => Math.floor(Math.random() * 10));
@@ -78,7 +84,7 @@ export async function escolherDiaFuturoNoTotem(page: Page) {
  * não tem vaga (domingo, feriado, agenda cheia) ou quando outra execução em paralelo pegou o horário antes: nesse
  * caso o totem precisa mostrar o aviso e deixar escolher outro, e é isso que o laço também confere.
  */
-export async function reservarHorarioNoTotem(page: Page) {
+export async function reservarHorarioNoTotem(page: Page, documento = gerarCpfValido()) {
   const ficha = page.getByRole('heading', { name: /Seus dados para o atendimento/i });
   const aviso = page.getByText(/escolha outro/i);
   for (let tentativa = 0; tentativa < 6; tentativa += 1) {
@@ -95,9 +101,22 @@ export async function reservarHorarioNoTotem(page: Page) {
     await expect(btnLock).toBeEnabled({ timeout: 10_000 });
     await btnLock.click();
     await expect(ficha.or(aviso)).toBeVisible({ timeout: 15_000 });
-    if (await ficha.isVisible()) return;
+    if (await ficha.isVisible()) return identificarNoTotem(page, documento);
   }
   throw new Error('Nenhum horário livre no totem em 6 tentativas.');
+}
+
+/**
+ * 1º passo da identificação no totem: digita o CPF/telefone e continua (CPF novo, o padrão, abre o formulário de cliente
+ * nova). Cada teste consulta de um IP próprio (X-Forwarded-For; a API de testes roda com TRUST_PROXY=1): o limite de
+ * 10 consultas por IP em 10 minutos não pode vazar de um teste para o outro.
+ */
+export async function identificarNoTotem(page: Page, documento: string) {
+  const ip = `10.${Math.floor(Math.random() * 250)}.${Math.floor(Math.random() * 250)}.${1 + Math.floor(Math.random() * 250)}`;
+  await page.route('**/autoatendimento/identificar', (route) => route.continue({ headers: { ...route.request().headers(), 'x-forwarded-for': ip } }));
+  await page.getByLabel(/Digite seu CPF ou telefone/i).fill(documento);
+  await page.getByRole('button', { name: 'Continuar' }).click();
+  await expect(page.getByText('Bem-vindo de volta! Seu cadastro já está pronto.').or(page.getByLabel(/Nome completo/i).first())).toBeVisible({ timeout: 15_000 });
 }
 
 // Repete uma chamada que falhou por rede (ex.: ECONNRESET com a API sob carga da suíte); erro de regra não se repete

@@ -1,3 +1,4 @@
+import { EMPRESA_PADRAO_ID } from '../lib/tenant';
 /**
  * Dados minimos para Playwright/CI (colaborador + servico dedicados).
  * Uso: DATABASE_URL=... npx tsx prisma/seed.ci.ts
@@ -39,7 +40,7 @@ async function main() {
   }
 
   await prisma.servico.upsert({
-    where: { nome: 'E2E Massagem' },
+    where: { empresaId_nome: { empresaId: EMPRESA_PADRAO_ID, nome: 'E2E Massagem' } },
     create: { nome: 'E2E Massagem', preco: 0, duracao: 60 },
     update: { duracao: 60, preco: 0 },
   });

@@ -1,3 +1,6 @@
+import type { AlmocoDoDia, AvisoFechado, DiaEspecial, HorarioDoDia } from '@shared/agenda';
+export type ExigenciaHabilidades = 'sempre' | 'apenas_totem' | 'desligado';
+export interface Habilidade { id: string; nome: string; ativa: boolean; servicosAtivos?: number; colaboradores?: number }
 export type Role = 'collaborator' | 'supervisor' | 'admin' | 'receptionist';
 export type TipoEscala = '6x1' | '5x1' | '5x2' | '12x36' | 'rotativo' | 'personalizado';
 export type TurnoSwapStatus = 'pendente' | 'aprovada' | 'rejeitada';
@@ -21,7 +24,21 @@ export interface ConfiguracaoEmpresa {
   usarComissao?: boolean;
   // Ligado: agendar e cadastrar cliente exigem ficha de anamnese
   exigirAnamnese?: boolean;
+  // Serviço "por habilidade": 'sempre' barra no totem e na agenda; 'apenas_totem' só avisa na agenda; 'desligado' ignora
+  exigenciaHabilidades?: ExigenciaHabilidades;
+  // Horário de funcionamento (HH:MM) e dias abertos (0 = domingo); limite = último início aceito
+  horaAbertura?: string;
+  horaFechamento?: string;
+  horaLimiteAgendamento?: string | null;
+  diasFuncionamento?: number[];
+  diasEspeciais?: DiaEspecial[];
+  // Modo Solo: uma pessoa atende; a agenda segue o Meu Horário (domingo a sábado) e o almoço trocado por data
+  modoSolo?: boolean;
+  meuHorario?: HorarioDoDia[];
+  almocosDoDia?: AlmocoDoDia[];
   atualizadoEm?: string;
+  // Só na config pública: a API tem provedor de WhatsApp para a confirmação da reserva
+  whatsappAtivo?: boolean;
 }
 
 export interface Bloqueio {
@@ -43,9 +60,13 @@ export interface Employee {
   specialty: string;
   cargo?: string;
   tipoEscala?: TipoEscala;
+  // Horário padrão dos dias de trabalho ("HH:MM-HH:MM"); sem ele, horário da casa
+  turnoPadrao?: string | null;
   folgasDomingoNoMes?: number;
   cargaHorariaSemanal?: number;
+  // Nomes das habilidades ativas (exibição) e os ids (para gravar)
   habilidades?: string[];
+  habilidadeIds?: string[];
   avatar: string;
   rating: number;
   completedServices: number;
@@ -82,6 +103,8 @@ export interface Appointment {
   clientCode?: number;
   // Versão do registro no servidor (detecta edição simultânea)
   version?: string;
+  // Cliente respondeu "Não poderei ir" ao lembrete do WhatsApp
+  clienteAvisouAusencia?: boolean;
 }
 
 export interface Service {
@@ -97,11 +120,34 @@ export interface Service {
   modoElegibilidade?: ServiceEligibilityMode;
   cargosPermitidos?: string[];
   habilidadesPermitidas?: string[];
+  habilidadeIds?: string[];
   profissionaisPermitidos?: string[];
   categoria?: string;
   tempoHigienizacaoMin?: number;
   comissaoPercentual?: number;
+  visivelNoTotem?: boolean;
+  usaSala?: boolean;
+  minPessoas?: number;
+  maxPessoas?: number;
+  profissionalPorPessoa?: boolean;
+  precoPorPessoa?: boolean;
+  pedirDadosAcompanhantes?: boolean;
 }
+
+// Participação e sala do serviço (Individual | Casal | Grupo); os padrões são os de um serviço individual sem sala
+export type OpcoesServico = Required<Pick<Service, 'visivelNoTotem' | 'usaSala' | 'minPessoas' | 'maxPessoas' | 'profissionalPorPessoa' | 'precoPorPessoa' | 'pedirDadosAcompanhantes'>>;
+export const OPCOES_SERVICO_PADRAO: OpcoesServico = {
+  visivelNoTotem: true, usaSala: false, minPessoas: 1, maxPessoas: 1, profissionalPorPessoa: false, precoPorPessoa: false, pedirDadosAcompanhantes: true,
+};
+export const opcoesDoServico = (s: Partial<OpcoesServico>): OpcoesServico => ({
+  visivelNoTotem: s.visivelNoTotem ?? OPCOES_SERVICO_PADRAO.visivelNoTotem,
+  usaSala: s.usaSala ?? OPCOES_SERVICO_PADRAO.usaSala,
+  minPessoas: s.minPessoas ?? OPCOES_SERVICO_PADRAO.minPessoas,
+  maxPessoas: s.maxPessoas ?? OPCOES_SERVICO_PADRAO.maxPessoas,
+  profissionalPorPessoa: s.profissionalPorPessoa ?? OPCOES_SERVICO_PADRAO.profissionalPorPessoa,
+  precoPorPessoa: s.precoPorPessoa ?? OPCOES_SERVICO_PADRAO.precoPorPessoa,
+  pedirDadosAcompanhantes: s.pedirDadosAcompanhantes ?? OPCOES_SERVICO_PADRAO.pedirDadosAcompanhantes,
+});
 
 export interface Client {
   id: string;
@@ -116,7 +162,13 @@ export interface Client {
   temAnamnese?: boolean;
   // Calculado pela API: quem está logado vê e grava a ficha de saúde deste cliente
   acessoSaude?: boolean;
+  // Rótulos marcados como alerta na última ficha do formulário (vazio para quem não vê a saúde do cliente)
+  alertasClinicos?: string[];
   observacao?: string;
+  // LGPD: pediu para não receber lembretes no WhatsApp
+  naoReceberWhatsapp?: boolean;
+  /** Só para admin/supervisão: totem recusa (sem dizer o motivo) reservas com o telefone deste cadastro */
+  bloqueadoAutoatendimento?: boolean;
   alergias?: string[];
   preferencias?: string[];
 }
@@ -140,12 +192,17 @@ export interface AutoatendimentoSlot {
   horario: string;
   disponivel: boolean;
   terapeuta?: { id: string; nome: string; especialidade: string };
+  // Um por pessoa quando o serviço pede (o primeiro é o "terapeuta")
+  terapeutas?: Array<{ id: string; nome: string }>;
+  // Ausente quando o serviço não usa sala
   sala?: { id: string; nome: string; numero: number | null };
   motivoIndisponibilidade?: string;
 }
 
 export interface AutoatendimentoDisponibilidadeResponse {
   data: string;
+  // Só sem horários: por que (dia fechado ou sem vaga)
+  mensagem?: string;
   servico: {
     id: string;
     nome: string;
@@ -164,6 +221,7 @@ export interface AutoatendimentoDisponibilidadeResponse {
   bufferHigienizacao?: number;
   duracaoTotalSlot?: number;
   valorTotal?: number;
+  pessoas?: number;
   slots: AutoatendimentoSlot[];
 }
 
@@ -180,6 +238,15 @@ export interface AutoatendimentoConfig {
   atualizadoEm?: string;
   /** Há gateway de pagamento conectado no servidor. Sem ele, exigirPagamento fica guardado mas não cobra online. */
   pagamentoOnlineDisponivel?: boolean;
+  /** Agendamentos futuros ativos por telefone aceitos pelo totem (0 = sem limite) */
+  limiteAgendamentosFuturos?: number;
+  /** Presente quando o servidor exige o Cloudflare Turnstile na confirmação */
+  turnstileSiteKey?: string;
+  /** Modo solo: o totem pula a escolha de profissional */
+  modoSolo?: boolean;
+  profissionalUnico?: { id: string; nome: string } | null;
+  /** Dias fechados de hoje a +14 dias (só datas e o aviso público) */
+  avisosFechados?: AvisoFechado[];
 }
 
 export interface AutoatendimentoReservaSession {
@@ -190,9 +257,14 @@ export interface AutoatendimentoReservaSession {
   data: string;
   horario: string;
   terapeutaId: string;
-  salaId: string;
+  terapeutaIds?: string[];
+  // Sem sala (null e nome vazio) quando o serviço não usa
+  salaId: string | null;
   terapeutaNome: string;
   salaNome: string;
+  pessoas?: number;
+  // Quantos nomes de acompanhantes a identificação pede (0 = nenhum)
+  acompanhantesPedidos?: number;
   servicoNome: string;
   duracao: number;
   bufferHigienizacao?: number;
@@ -228,6 +300,9 @@ export interface Voucher {
   statusPagamento: string;
   politicaCancelamento: string;
   orientacoesCheckIn: string[];
+  pessoas?: number;
+  acompanhantes?: string[];
+  fichaPendente?: boolean;
 }
 
 

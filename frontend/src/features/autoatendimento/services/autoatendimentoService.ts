@@ -1,3 +1,4 @@
+import type { CampoPublico, ValorResposta } from '@shared/formularioAnamnese';
 import { getApiUrl } from '../../../config/api';
 import { cabecalhoCsrf, carregarTokenCsrf } from '../../../api';
 import {
@@ -22,6 +23,12 @@ const fetchTotem = async (url: string, init?: RequestInit, mensagemSemConexao = 
   }
 };
 
+export async function fetchFormularioTotem(): Promise<{ campos: CampoPublico[]; exigeConsentimentoLgpd: boolean }> {
+  const res = await fetchTotem(`${getBaseUrl()}/formulario`);
+  if (!res.ok) throw new Error('Falha ao carregar as perguntas do atendimento.');
+  return res.json();
+}
+
 export async function fetchAutoatendimentoEmpresa(): Promise<ConfiguracaoEmpresa> {
   const res = await fetchTotem(`${getBaseUrl()}/empresa`);
   if (!res.ok) {
@@ -30,10 +37,12 @@ export async function fetchAutoatendimentoEmpresa(): Promise<ConfiguracaoEmpresa
   return res.json();
 }
 
+const MUITOS_ACESSOS = 'Muitos acessos agora. Aguarde um minuto e toque em Tentar novamente.';
+
 export async function fetchAutoatendimentoConfig(): Promise<AutoatendimentoConfig> {
   const res = await fetchTotem(`${getBaseUrl()}/config`);
   if (!res.ok) {
-    throw new Error('Falha ao carregar configurações de autoatendimento.');
+    throw new Error(res.status === 429 ? MUITOS_ACESSOS : 'Falha ao carregar configurações de autoatendimento.');
   }
   return res.json();
 }
@@ -62,20 +71,21 @@ export async function updateAutoatendimentoConfig(
 export async function fetchAutoatendimentoServicos(): Promise<Service[]> {
   const res = await fetchTotem(`${getBaseUrl()}/servicos`);
   if (!res.ok) {
-    throw new Error('Falha ao carregar catálogo de serviços.');
+    throw new Error(res.status === 429 ? MUITOS_ACESSOS : 'Falha ao carregar catálogo de serviços.');
   }
   return res.json();
 }
 
 export async function fetchAutoatendimentoDisponibilidade(
   servicoIdsOrId: string | string[],
-  data: string
+  data: string,
+  pessoas = 1,
 ): Promise<AutoatendimentoDisponibilidadeResponse> {
   const queryParam = Array.isArray(servicoIdsOrId)
     ? `servicoIds=${encodeURIComponent(servicoIdsOrId.join(','))}`
     : `servicoId=${encodeURIComponent(servicoIdsOrId)}`;
 
-  const res = await fetchTotem(`${getBaseUrl()}/disponibilidade?${queryParam}&data=${encodeURIComponent(data)}`);
+  const res = await fetchTotem(`${getBaseUrl()}/disponibilidade?${queryParam}&data=${encodeURIComponent(data)}&pessoas=${pessoas}`);
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
     throw new Error(err.erro || 'Falha ao buscar horários disponíveis.');
@@ -89,7 +99,9 @@ export async function reservarSlotAutoatendimento(params: {
   data: string;
   horario: string;
   terapeutaId?: string;
+  terapeutaIds?: string[];
   salaId?: string;
+  pessoas?: number;
 }): Promise<{
   sucesso: boolean;
   sessionToken: string;
@@ -132,6 +144,20 @@ export async function consultarSessaoAutoatendimento(
   return data;
 }
 
+// Identificação rápida: só diz se há cadastro com este CPF ou telefone (a API nunca devolve dados dele)
+// limite: o dispositivo passou do limite de consultas (429); a tela segue com o formulário completo
+export async function identificarClienteTotem(documento: string): Promise<{ encontrado: boolean; limite?: boolean }> {
+  const res = await fetchTotem(`${getBaseUrl()}/identificar`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ documento }),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (res.status === 429) return { encontrado: false, limite: true };
+  if (!res.ok) throw new Error(data.erro || 'Não foi possível consultar o cadastro agora. Preencha seus dados para continuar.');
+  return data;
+}
+
 // Dados que o cliente digita na identificação e seguem até a confirmação
 export type DadosClienteTotem = {
   nome: string;
@@ -142,6 +168,12 @@ export type DadosClienteTotem = {
   consentimento: true;
   // Versão do texto aceito (shared/consentimento.ts), gravada como prova
   consentimentoVersao: string;
+  // Respostas do formulário configurável ({ campoId: valor }); a API valida e grava a ficha
+  respostas?: Record<string, ValorResposta>;
+  // Identificação rápida com cadastro encontrado: só o CPF/telefone digitado (nome, telefone e cpf vão vazios)
+  documento?: string;
+  // Quem vem junto (serviço de casal/grupo que pede): nome e CPF de cada um
+  acompanhantes?: Array<{ nome: string; cpf: string }>;
 };
 
 export async function confirmarPagamentoAutoatendimento(params: {
@@ -149,6 +181,7 @@ export async function confirmarPagamentoAutoatendimento(params: {
   cliente: DadosClienteTotem;
   metodoPagamento: 'pix' | 'cartao' | 'presencial_no_local';
   tipoPagamento: 'sinal' | 'integral' | 'local';
+  turnstileToken?: string;
 }): Promise<{ sucesso: boolean; agendamentoId: string; voucher: Voucher }> {
   const res = await fetchTotem(`${getBaseUrl()}/confirmar-pagamento`, {
     method: 'POST',

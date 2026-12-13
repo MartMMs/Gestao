@@ -21,8 +21,9 @@ test.describe.serial('API — totem: cadastro do cliente', () => {
   let horarios: string[] = [];
 
   test.beforeAll(async ({ request }) => {
-    const servicos = await (await request.get(`${apiBase()}/autoatendimento/servicos`)).json() as { id: string; duracao?: number }[];
-    servicoId = [...servicos].sort((a, b) => (a.duracao ?? 60) - (b.duracao ?? 60))[0].id;
+    // Serviço fixo do seed: o mais curto do catálogo podia ser o temporário de outro teste, apagado no meio desta reserva
+    const servicos = await (await request.get(`${apiBase()}/autoatendimento/servicos`)).json() as { id: string; nome: string }[];
+    servicoId = servicos.find((s) => s.nome === 'E2E Massagem')!.id;
     // Dia sorteado longe dos outros testes do totem
     for (let tentativa = 0; tentativa < 6 && horarios.length < 11; tentativa++) {
       data = new Date(Date.now() + (20 + Math.floor(Math.random() * 35)) * 86_400_000).toISOString().slice(0, 10);

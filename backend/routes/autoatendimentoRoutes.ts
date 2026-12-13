@@ -7,29 +7,37 @@ import { valoresGravados } from '../lib/valores';
 import { usuarioEhAdmin, usuarioGerenciaAgenda, verificarSupervisorToken, verificarToken } from '../auth';
 import { redisService } from '../services/redisService';
 import { communicationService } from '../services/communicationService';
-import { comDisponibilidadePagamento, gatewayPagamento, getAutoatendimentoConfig, getEmpresaConfig, pagamentoOnlineDisponivel } from '../services/configService';
+import { empresaPublica, comDisponibilidadePagamento, gatewayPagamento, getAutoatendimentoConfig, getEmpresaConfig, pagamentoOnlineDisponivel } from '../services/configService';
 import {
   agendamentosDoDia,
   blocosDoIntervalo,
   chaveTravaProfissional,
-  chaveTravaSala,
+  vagasLivresSala,
   erroElegibilidade,
+  habilidadeBarra,
   existeTrava,
   mensagemIndisponibilidadeEscala, mensagemForaDoTurno,
   verificarCLTInterjornadaEmMemoria,
 } from '../services/agendaService';
-import { HttpError, responderErro, ipDoCliente } from '../lib/http';
+import { HttpError, ServicoIndisponivelError, responderErro, ipDoCliente } from '../lib/http';
 import { redactSensitiveData } from '../../shared/redact';
 import {
   PAPEIS_ATENDIMENTO,
   type SessaoReservaTotem,
   calcularCobranca,
   criarAgendamentoTotem,
+  CODIGO_RECUSA_TOTEM,
   duracaoProduto,
   escolherProfissionalESala,
   lerClienteTotem,
+  aplicarFichaDoTotem,
+  clienteDoDocumento,
+  documentoValido,
+  lerAcompanhantes,
   lerIdsServicos,
+  lerPessoas,
   liberarReserva,
+  regrasDaReserva,
   resumoServicos,
   travarHorario,
   validarConfigAutoatendimento,
@@ -37,8 +45,14 @@ import {
 import { buscarServicosPorId } from '../services/servicoService';
 import type { Eventos } from '../lib/eventos';
 import {
-  HORA_ABERTURA,
-  HORA_FECHAMENTO,
+  diaDaSemana,
+  lerFuncionamento,
+  funcionamentoNaData,
+  abreNaData,
+  almocoNoHorario,
+  avisosDeFechamento,
+  mensagemCasaFechada,
+  diaNoPlural,
   INTERVALO_SLOT_TOTEM_MIN,
   dataValida,
   duracaoServico,
@@ -50,8 +64,11 @@ import {
   partesNoFuso,
   validarHorarioAgendamento,
 } from '../../shared/agenda';
-import { normalizarTelefone, semSufixoDoTotem } from '../../shared/validadores';
+import { apenasDigitos, cpfValido, normalizarTelefone, semSufixoDoTotem } from '../../shared/validadores';
 import { ESCOPOS } from '../../shared/escopos';
+import { formularioPublico } from '../../shared/formularioAnamnese';
+import { listarCampos } from '../services/formularioService';
+import { MENSAGEM_TURNSTILE, recusarPorExcesso, verificarTurnstile } from '../services/antiTroteService';
 
 const TTL_RESULTADO_SEGUNDOS = 15 * 60;
 const TTL_CONFIRMACAO_SEGUNDOS = 120;
@@ -61,10 +78,24 @@ const MAX_RESERVAS_POR_IP = ambiente.totemMaxReservasPorIp;
 // Requisições por minuto por IP nas rotas públicas do totem
 const MAX_REQUISICOES_POR_MINUTO = ambiente.totemMaxRequisicoesPorMinuto;
 const JANELA_RESERVAS_SEGUNDOS = 10 * 60;
+// Consultas de "já tenho cadastro?" por IP na janela de reservas: o bastante para errar a digitação algumas vezes,
+// pouco para varrer telefones ou CPFs. Totem físico (todos no mesmo IP) aumenta via TOTEM_MAX_IDENTIFICACOES_POR_IP
+const MAX_IDENTIFICACOES_POR_IP = ambiente.totemMaxIdentificacoesPorIp;
 const MAX_RESERVAS_POR_IP_DIA = ambiente.totemMaxReservasPorIpDia;
+const MAX_CONFIRMACOES_POR_TELEFONE = ambiente.totemMaxConfirmacoesPorTelefone;
+// Só vai para o front quando a verificação está ligada no servidor (as duas chaves definidas)
+const TURNSTILE_SITE_KEY = ambiente.turnstileSecretKey ? ambiente.turnstileSiteKey : '';
+if (ambiente.producao && !ambiente.turnstileSecretKey) console.warn('[TOTEM] TURNSTILE_SECRET_KEY vazia: o link público aceita reservas sem o desafio anti-robô.');
 // Uma reserva do totem não ocupa mais que isto (até 10 serviços somados travariam um profissional o dia todo)
 const DURACAO_MAXIMA_TOTEM_MIN = 4 * 60;
 const MENSAGEM_DURACAO_MAXIMA = `Pelo totem, cada reserva pode ter até ${DURACAO_MAXIMA_TOTEM_MIN / 60} horas. Escolha menos serviços ou fale com a recepção.`;
+
+// Serviço escondido do totem continua ativo para a equipe: o pedido direto pela API também é recusado
+const doTotem = async (servicoIds: unknown, servicoId: unknown) => {
+  const servicos = await buscarServicosPorId(prisma, lerIdsServicos(servicoIds, servicoId));
+  if (servicos.some((s) => !s.visivelNoTotem)) throw new HttpError(404, 'Algum dos serviços escolhidos não está mais disponível.');
+  return servicos;
+};
 
 const limiteDeData = () => {
   const limite = new Date(Date.now() + HORIZONTE_RESERVA_DIAS * 86_400_000);
@@ -98,7 +129,13 @@ type ResultadoConfirmacao = {
   agendamentoId: string;
   aguardandoPagamento: boolean;
   voucher: ReturnType<typeof communicationService.generateVoucher>;
+  // Telefone ou documento de quem confirmou: só quem repete o mesmo recebe o resultado de novo (não vai na resposta)
+  identificador?: string;
 };
+
+// O que identifica quem confirmou: o CPF/telefone da identificação rápida ou o telefone digitado
+const identificadorDe = (cliente: { documento?: unknown; telefone?: unknown } | undefined) =>
+  apenasDigitos(cliente?.documento) || normalizarTelefone(cliente?.telefone);
 
 export function createAutoatendimentoRouter(eventos: Eventos) {
   const router = Router();
@@ -113,7 +150,7 @@ export function createAutoatendimentoRouter(eventos: Eventos) {
       const ip = ipDoCliente(req);
       const check = await redisService.rateLimit(`ratelimit:autoatendimento:${ip}`, MAX_REQUISICOES_POR_MINUTO, 60);
       if (!check.allowed) {
-        return res.status(429).json({ erro: 'Muitas tentativas em pouco tempo. Por favor, aguarde um minuto e tente novamente.' });
+        return recusarPorExcesso(res, 'Muitas tentativas em pouco tempo. Por favor, aguarde um minuto e tente novamente.', 60);
       }
       next();
     } catch (error) {
@@ -123,15 +160,36 @@ export function createAutoatendimentoRouter(eventos: Eventos) {
 
   router.get('/empresa', async (_req, res) => {
     try {
-      res.json(await getEmpresaConfig());
+      res.json(empresaPublica(await getEmpresaConfig()));
     } catch (error) {
       responderErro(res, error, 'Falha ao buscar dados da empresa.');
     }
   });
 
+  // Formulário de anamnese do totem: lista branca dos campos ativos de "ambos" e "apenas_totem" (shared/formularioAnamnese)
+  router.get('/formulario', async (_req, res) => {
+    try {
+      res.json(formularioPublico((await listarCampos()).campos));
+    } catch (error) {
+      responderErro(res, error, 'Falha ao buscar o formulário do totem.');
+    }
+  });
+
   router.get('/config', async (_req, res) => {
     try {
-      res.json(comDisponibilidadePagamento(await getAutoatendimentoConfig()));
+      const empresa = await getEmpresaConfig();
+      // Modo solo: só id e nome de quem atende (o totem pula a escolha de profissional)
+      const profissionalUnico = empresa.modoSolo
+        ? await prisma.colaborador.findFirst({ where: { ativo: true, papel: { in: PAPEIS_ATENDIMENTO } }, select: { id: true, nome: true }, orderBy: { nome: 'asc' } })
+        : null;
+      res.json({
+        ...comDisponibilidadePagamento(await getAutoatendimentoConfig()),
+        ...(TURNSTILE_SITE_KEY ? { turnstileSiteKey: TURNSTILE_SITE_KEY } : {}),
+        modoSolo: empresa.modoSolo,
+        profissionalUnico,
+        // Só datas e o aviso público (texto puro): nada de clientes nem anotações internas
+        avisosFechados: avisosDeFechamento(lerFuncionamento(empresa), partesNoFuso(new Date()).data, 14),
+      });
     } catch (error) {
       responderErro(res, error, 'Falha ao buscar configurações de autoatendimento.');
     }
@@ -159,11 +217,30 @@ export function createAutoatendimentoRouter(eventos: Eventos) {
 
   router.get('/servicos', async (_req, res) => {
     try {
-      const servicos = await prisma.servico.findMany({ where: { ativo: true }, orderBy: [{ ordem: 'asc' }, { nome: 'asc' }] });
-      // Profissionais exclusivos e comissão são internos; o catálogo público não precisa deles
-      res.json(servicos.map(({ profissionaisPermitidos: _ids, comissaoPercentual: _comissao, ...s }) => s));
+      const servicos = await prisma.servico.findMany({ where: { ativo: true, visivelNoTotem: true }, orderBy: [{ ordem: 'asc' }, { nome: 'asc' }] });
+      // Regras de quem atende (profissionais, cargos, habilidades) e comissão são internas: o catálogo público não as leva
+      res.json(servicos.map(({
+        profissionaisPermitidos: _ids, comissaoPercentual: _comissao, cargosPermitidos: _cargos, habilidadesPermitidasLegado: _hab, ...s
+      }) => s));
     } catch (error) {
       responderErro(res, error, 'Falha ao buscar catálogo de serviços.');
+    }
+  });
+
+  /**
+   * Identificação rápida: diz só se existe um cadastro (um só) com este CPF ou telefone. Nunca devolve nome, iniciais
+   * ou contato; a reserva liga o agendamento a ele na confirmação. Limite próprio por IP contra consulta em massa.
+   */
+  router.post('/identificar', async (req, res) => {
+    try {
+      const limite = await redisService.rateLimit(`ratelimit:identificar:${ipDoCliente(req)}`, MAX_IDENTIFICACOES_POR_IP, JANELA_RESERVAS_SEGUNDOS);
+      if (!limite.allowed) {
+        return recusarPorExcesso(res, 'Muitas consultas seguidas neste dispositivo. Aguarde alguns minutos ou preencha seus dados.', JANELA_RESERVAS_SEGUNDOS);
+      }
+      if (!documentoValido(req.body?.documento)) return res.status(400).json({ erro: 'Informe um CPF ou telefone com DDD válido.' });
+      res.json({ encontrado: Boolean(await clienteDoDocumento(prisma, req.body.documento)) });
+    } catch (error) {
+      responderErro(res, error, 'Erro ao consultar o cadastro.');
     }
   });
 
@@ -186,8 +263,13 @@ export function createAutoatendimentoRouter(eventos: Eventos) {
         return res.status(400).json({ erro: `Reservas pelo totem podem ser feitas com até ${HORIZONTE_RESERVA_DIAS} dias de antecedência.` });
       }
 
-      const servicos = await buscarServicosPorId(prisma, lerIdsServicos(req.query.servicoIds, req.query.servicoId));
-      const resumo = resumoServicos(servicos);
+      // Totem desligado: avisa já na grade, não só ao tocar em reservar
+      if (!(await getAutoatendimentoConfig()).ativo) {
+        return res.status(403).json({ erro: 'O autoatendimento está temporariamente desativado pela administração.', desativado: true });
+      }
+      const servicos = await doTotem(req.query.servicoIds, req.query.servicoId);
+      const regras = regrasDaReserva(servicos, lerPessoas(servicos, req.query.pessoas));
+      const resumo = resumoServicos(servicos, regras.pessoas);
       // Avisa já na escolha (não só ao reservar) que a soma dos serviços passa do limite do totem
       if (resumo.duracaoTotalSlot > DURACAO_MAXIMA_TOTEM_MIN) return res.status(400).json({ erro: MENSAGEM_DURACAO_MAXIMA });
 
@@ -197,10 +279,11 @@ export function createAutoatendimentoRouter(eventos: Eventos) {
       const [colaboradores, salas, agendamentos, escalas, agendamentosVizinhos] = await Promise.all([
         prisma.colaborador.findMany({
           where: { ativo: true, papel: { in: PAPEIS_ATENDIMENTO } },
-          include: { bloqueios: { where: { data } } },
+          include: { bloqueios: { where: { data } }, habilidadesCadastradas: { where: { ativa: true }, select: { id: true } } },
           orderBy: { nome: 'asc' },
         }),
-        prisma.sala.findMany({ where: { ativa: true }, orderBy: { numero: 'asc' } }),
+        // Nenhuma busca quando o serviço não usa sala
+        regras.usaSala ? prisma.sala.findMany({ where: { ativa: true }, orderBy: { numero: 'asc' } }) : [],
         agendamentosDoDia(prisma, data),
         prisma.escalaOverride.findMany({ where: { data } }),
         prisma.agendamento.findMany({
@@ -221,26 +304,37 @@ export function createAutoatendimentoRouter(eventos: Eventos) {
       }
 
       const indisponivelNaEscala = new Set(escalas.filter((e) => mensagemIndisponibilidadeEscala(e)).map((e) => e.colaboradorId));
-      const elegiveis = colaboradores.filter((c) => !indisponivelNaEscala.has(c.id) && !erroElegibilidade(c, servicos));
+      const empresa = await getEmpresaConfig();
+      const checarHabilidade = habilidadeBarra(empresa.exigenciaHabilidades, 'totem');
+      const elegiveis = colaboradores.filter((c) => !indisponivelNaEscala.has(c.id) && !erroElegibilidade(c, servicos, { checarHabilidade }));
       const agora = new Date();
+      const funcionamento = lerFuncionamento(empresa);
+      const horarioDoDia = funcionamentoNaData(funcionamento, data);
 
       const slots: Array<{
         horario: string;
         disponivel: boolean;
         terapeuta?: { id: string; nome: string; especialidade: string };
+        // Um por pessoa quando o serviço pede; o primeiro é o "terapeuta"
+        terapeutas?: Array<{ id: string; nome: string }>;
         sala?: { id: string; nome: string; numero: number | null };
         motivoIndisponibilidade?: string;
       }> = [];
 
-      for (let inicio = HORA_ABERTURA * 60; inicio + resumo.duracaoTotalSlot <= HORA_FECHAMENTO * 60; inicio += INTERVALO_SLOT_TOTEM_MIN) {
+      // Primeiro horário alinhado aos 30 min do totem (abertura 08:15 começa em 08:30; sem isso nenhum horário passaria)
+      const primeiroHorario = Math.ceil(horarioParaMinutos(horarioDoDia.abertura) / INTERVALO_SLOT_TOTEM_MIN) * INTERVALO_SLOT_TOTEM_MIN;
+      // Último encaixe: sem permissão, o atendimento inteiro cabe antes do fechamento; com ela, basta começar antes
+      const ultimoInicio = horarioParaMinutos(horarioDoDia.fechamento) - (funcionamento.passarFechamento ? 1 : resumo.duracaoTotalSlot);
+      for (let inicio = primeiroHorario; inicio <= ultimoInicio; inicio += INTERVALO_SLOT_TOTEM_MIN) {
         const horario = minutosParaHorario(inicio);
         // Horários que já passaram não são oferecidos
-        if (validarHorarioAgendamento(data, horario, resumo.duracaoTotalSlot, { agora, intervaloMin: INTERVALO_SLOT_TOTEM_MIN })) continue;
+        if (validarHorarioAgendamento(data, horario, resumo.duracaoTotalSlot, { agora, intervaloMin: INTERVALO_SLOT_TOTEM_MIN, funcionamento, comAntecedencia: true })) continue;
         const fim = inicio + resumo.duracaoTotalSlot;
         const blocos = blocosDoIntervalo(inicio, fim);
 
-        let terapeuta: (typeof elegiveis)[number] | null = null;
+        const livres: typeof elegiveis = [];
         for (const colab of elegiveis) {
+          if (livres.length === regras.profissionais) break;
           const bloqueado = colab.bloqueios.some((b) =>
             intervalosSobrepoem(inicio, fim, horarioParaMinutos(b.horaInicio), horarioParaMinutos(b.horaFim)));
           if (bloqueado) continue;
@@ -249,31 +343,34 @@ export function createAutoatendimentoRouter(eventos: Eventos) {
           if (await existeTrava(blocos.map((t) => chaveTravaProfissional(data, t, colab.id)))) continue;
           // Mesma regra de CLT usada na reserva: evita oferecer horário que seria recusado em seguida
           if (verificarCLTInterjornadaEmMemoria(agendamentosPorColab.get(colab.id) ?? [], instanteNoFuso(data, horario), resumo.duracaoTotalSlot)) continue;
-          terapeuta = colab;
-          break;
+          livres.push(colab);
         }
+        const terapeuta = livres.length === regras.profissionais ? livres[0] : null;
 
         let sala: (typeof salas)[number] | null = null;
-        if (terapeuta) {
+        if (terapeuta && regras.usaSala) {
           for (const s of salas) {
-            if (agendamentos.some((ag) => ag.salaId === s.id && intervalosSobrepoem(inicio, fim, ag.inicioMin, ag.fimMin))) continue;
-            if (await existeTrava(blocos.map((t) => chaveTravaSala(data, t, s.id)))) continue;
+            // Capacidade: cabe enquanto houver uma vaga por pessoa (agendados + reservas em andamento)
+            if ((await vagasLivresSala(prisma, s, instanteNoFuso(data, horario), resumo.duracaoTotalSlot, { agendados: agendamentos })) < regras.pessoas) continue;
             sala = s;
             break;
           }
         }
 
-        slots.push(terapeuta && sala
+        slots.push(terapeuta && (sala || !regras.usaSala)
           ? {
             horario,
             disponivel: true,
             terapeuta: { id: terapeuta.id, nome: terapeuta.nome, especialidade: terapeuta.especialidade },
-            sala: { id: sala.id, nome: sala.nome, numero: sala.numero },
+            terapeutas: livres.map((c) => ({ id: c.id, nome: c.nome })),
+            ...(sala ? { sala: { id: sala.id, nome: sala.nome, numero: sala.numero } } : {}),
           }
           : {
             horario,
             disponivel: false,
-            motivoIndisponibilidade: !terapeuta ? 'Sem profissional disponível no horário' : 'Todas as salas ocupadas no horário',
+            motivoIndisponibilidade: !terapeuta
+              ? (regras.profissionais > 1 ? `Sem ${regras.profissionais} profissionais livres no horário` : 'Sem profissional disponível no horário')
+              : 'Todas as salas ocupadas no horário',
           });
       }
 
@@ -290,8 +387,14 @@ export function createAutoatendimentoRouter(eventos: Eventos) {
           tempoHigienizacaoMin: resumo.bufferHigienizacao,
         },
         ...resumo,
+        pessoas: regras.pessoas,
         slots,
-        ...(slots.length === 0 ? { mensagem: 'Não há horários disponíveis para esta data.' } : {}),
+        ...(slots.length === 0 ? {
+          // Dia fechado não é dia lotado: o cliente precisa saber que não adianta tentar outro horário
+          mensagem: abreNaData(funcionamento, data)
+            ? 'Não há horários disponíveis para esta data.'
+            : horarioDoDia.especial?.fechado ? mensagemCasaFechada(funcionamento, data) : `Não abrimos ${diaNoPlural(diaDaSemana(data))}.`,
+        } : {}),
       });
     } catch (error) {
       responderErro(res, error, 'Erro ao calcular disponibilidade.');
@@ -301,7 +404,7 @@ export function createAutoatendimentoRouter(eventos: Eventos) {
   // Reserva temporária: trava profissional e sala no Redis enquanto o cliente conclui o cadastro
   router.post('/reservar-slot', async (req, res) => {
     try {
-      const { data, horario, terapeutaId, salaId } = req.body ?? {};
+      const { data, horario, terapeutaId, terapeutaIds, salaId } = req.body ?? {};
       if (!dataValida(data) || !horarioValido(horario)) return res.status(400).json({ erro: 'Informe data e horário válidos.' });
       if (data > limiteDeData()) {
         return res.status(400).json({ erro: `Reservas pelo totem podem ser feitas com até ${HORIZONTE_RESERVA_DIAS} dias de antecedência.` });
@@ -310,7 +413,7 @@ export function createAutoatendimentoRouter(eventos: Eventos) {
       const ip = ipDoCliente(req);
       const reservasDoIp = await redisService.rateLimit(`ratelimit:reservas:${ip}`, MAX_RESERVAS_POR_IP, JANELA_RESERVAS_SEGUNDOS);
       if (!reservasDoIp.allowed) {
-        return res.status(429).json({ erro: 'Muitas reservas seguidas neste dispositivo. Aguarde alguns minutos ou peça ajuda na recepção.' });
+        return recusarPorExcesso(res, 'Muitas reservas seguidas neste dispositivo. Aguarde alguns minutos ou peça ajuda na recepção.', JANELA_RESERVAS_SEGUNDOS);
       }
 
       const config = await getAutoatendimentoConfig();
@@ -318,25 +421,31 @@ export function createAutoatendimentoRouter(eventos: Eventos) {
         return res.status(403).json({ erro: 'O autoatendimento está temporariamente desativado pela administração.', desativado: true });
       }
 
-      const servicos = await buscarServicosPorId(prisma, lerIdsServicos(req.body.servicoIds, req.body.servicoId));
-      const resumo = resumoServicos(servicos);
+      const servicos = await doTotem(req.body.servicoIds, req.body.servicoId);
+      const regras = regrasDaReserva(servicos, lerPessoas(servicos, req.body.pessoas));
+      const resumo = resumoServicos(servicos, regras.pessoas);
       if (resumo.duracaoTotalSlot > DURACAO_MAXIMA_TOTEM_MIN) return res.status(400).json({ erro: MENSAGEM_DURACAO_MAXIMA });
+      const funcionamentoReserva = lerFuncionamento(await getEmpresaConfig());
       const erroHorario = validarHorarioAgendamento(data, horario, resumo.duracaoTotalSlot, {
         agora: new Date(),
         intervaloMin: INTERVALO_SLOT_TOTEM_MIN,
+        funcionamento: funcionamentoReserva,
+        comAntecedencia: true,
       });
-      if (erroHorario) return res.status(400).json({ erro: erroHorario });
+      // Dia fechado e almoço são conflito com a agenda (409), não pedido malformado
+      const conflito = !abreNaData(funcionamentoReserva, data) || almocoNoHorario(funcionamentoReserva, data, horario, resumo.duracaoTotalSlot);
+      if (erroHorario) return res.status(conflito ? 409 : 400).json({ erro: erroHorario });
 
       const inicio = instanteNoFuso(data, horario);
       const inicioMin = horarioParaMinutos(horario);
 
-      const escolha = await escolherProfissionalESala(inicio, servicos, resumo.duracaoTotalSlot, { terapeutaId, salaId });
+      const escolha = await escolherProfissionalESala(inicio, servicos, resumo.duracaoTotalSlot, { terapeutaId, terapeutaIds, salaId }, regras);
       if ('erro' in escolha) return res.status(409).json({ erro: escolha.erro });
-      const { terapeuta, sala } = escolha;
+      const { terapeutas, sala } = escolha;
 
       const sessionToken = crypto.randomUUID();
       const ttlSegundos = Math.max(120, (config.tempoLockMinutos || 10) * 60);
-      const lockKeys = await travarHorario(data, inicioMin, resumo.duracaoTotalSlot, terapeuta.id, sala.id, sessionToken, ttlSegundos);
+      const lockKeys = await travarHorario(data, inicioMin, resumo.duracaoTotalSlot, terapeutas.map((t) => t.id), sala && { id: sala.id, capacidade: sala.capacidade, pessoas: regras.pessoas }, sessionToken, ttlSegundos);
       if (!lockKeys) {
         return res.status(409).json({ erro: 'Este horário acabou de ser selecionado por outro cliente. Por favor, escolha outro.' });
       }
@@ -345,7 +454,7 @@ export function createAutoatendimentoRouter(eventos: Eventos) {
       const reservasDoDia = await redisService.rateLimit(`ratelimit:reservas-dia:${ip}`, MAX_RESERVAS_POR_IP_DIA, 24 * 3600);
       if (!reservasDoDia.allowed) {
         await liberarReserva(sessionToken, { lockKeys });
-        return res.status(429).json({ erro: 'Este dispositivo atingiu o limite de reservas das últimas 24 horas. Para marcar mais, fale com a recepção.' });
+        return recusarPorExcesso(res, 'Este dispositivo atingiu o limite de reservas das últimas 24 horas. Para marcar mais, fale com a recepção.', 24 * 3600);
       }
 
       // Sem gateway conectado, nada é cobrado online (ver pagamentoOnlineDisponivel)
@@ -362,10 +471,13 @@ export function createAutoatendimentoRouter(eventos: Eventos) {
         servicoId: servicos[0].id,
         data,
         horario,
-        terapeutaId: terapeuta.id,
-        salaId: sala.id,
-        terapeutaNome: terapeuta.nome,
-        salaNome: sala.nome,
+        terapeutaId: terapeutas[0].id,
+        terapeutaIds: terapeutas.map((t) => t.id),
+        salaId: sala?.id ?? null,
+        terapeutaNome: terapeutas.map((t) => t.nome).join(', '),
+        salaNome: sala?.nome ?? '',
+        pessoas: regras.pessoas,
+        acompanhantesPedidos: regras.pessoas > 1 && servicos.some((s) => s.pedirDadosAcompanhantes) ? regras.pessoas - 1 : 0,
         duracao: resumo.duracaoTotalProdutos,
         bufferHigienizacao: resumo.bufferHigienizacao,
         duracaoTotalSlot: resumo.duracaoTotalSlot,
@@ -381,9 +493,22 @@ export function createAutoatendimentoRouter(eventos: Eventos) {
       // Com pagamento online, a cobrança (código Pix etc.) vem do gateway do banco; o totem nunca monta uma
       if (cobraOnline && gatewayPagamento) {
         // Uma cobrança para cada opção do checkout (sinal ou integral): o código mostrado tem o valor que o cliente escolher
-        const sinal = await gatewayPagamento.criarCobranca({ sessionToken, valor: valorSinal, descricao: sessao.servicoNome });
-        const integral = await gatewayPagamento.criarCobranca({ sessionToken, valor: resumo.valorTotal, descricao: `${sessao.servicoNome} (integral)` });
-        Object.assign(sessao, sinal, { pixCopiaEColaIntegral: integral.pixCopiaECola, pixQrCodeIntegral: integral.pixQrCode });
+        // Referência própria: o sessionToken lê, confirma e cancela a reserva, então não vai para terceiros
+        const referencia = crypto.randomUUID();
+        sessao.referenciaPagamento = referencia;
+        try {
+          const sinal = await gatewayPagamento.criarCobranca({ referencia, valor: valorSinal, descricao: sessao.servicoNome });
+          const integral = await gatewayPagamento.criarCobranca({ referencia, valor: resumo.valorTotal, descricao: `${sessao.servicoNome} (integral)` });
+          Object.assign(sessao, sinal, { pixCopiaEColaIntegral: integral.pixCopiaECola, pixQrCodeIntegral: integral.pixQrCode });
+        } catch (erro) {
+          // Sem cobrança o cliente não consegue pagar: solta o horário na hora, em vez de deixá-lo preso até expirar
+          // shortcut: se o sinal foi criado e o integral falhou, a cobrança do sinal fica aberta no gateway (o código não
+          // aparece na tela, e um pagamento nela dá 404 no webhook); acrescentar cancelarCobranca ao contrato quando o
+          // provedor real oferecer
+          await liberarReserva(sessionToken, { lockKeys });
+          console.error('[PAGAMENTO] Falha ao criar a cobrança:', erro instanceof Error ? erro.message : erro);
+          throw new ServicoIndisponivelError();
+        }
       }
       await redisService.setSession(`reserva:${sessionToken}`, sessao, ttlSegundos);
 
@@ -422,16 +547,25 @@ export function createAutoatendimentoRouter(eventos: Eventos) {
     const chaveConfirmacao = `confirmacao:${sessionToken}`;
 
     try {
-      // Repetição da mesma confirmação devolve o mesmo resultado, mas só para quem informa o mesmo telefone
+      // Repetição da mesma confirmação devolve o mesmo resultado, mas só para quem informa o mesmo telefone/documento
       const anterior = await redisService.getSession<ResultadoConfirmacao>(chaveResultado);
       if (anterior) {
-        if (normalizarTelefone(req.body.cliente?.telefone) !== anterior.voucher?.clienteTelefone) {
+        // Resultado gravado antes desta versão não tem identificador: vale o telefone do voucher
+        const esperado = anterior.identificador ?? anterior.voucher?.clienteTelefone;
+        if (!esperado || identificadorDe(req.body.cliente) !== esperado) {
           return res.status(409).json({ erro: 'Esta reserva já foi confirmada.' });
         }
-        return res.status(201).json(anterior);
+        const { identificador: _id, ...publico } = anterior;
+        return res.status(201).json(publico);
       }
 
-      const cliente = lerClienteTotem(req.body.cliente);
+      const cliente = await aplicarFichaDoTotem(lerClienteTotem(req.body.cliente), req.body.cliente?.respostas);
+      // Antes do limite por telefone: um robô sem o desafio não gasta a cota do número de outra pessoa
+      if (!(await verificarTurnstile(req.body.turnstileToken, req.ip))) throw new HttpError(403, MENSAGEM_TURNSTILE, 'turnstile');
+      const porTelefone = await redisService.rateLimit(`ratelimit:confirmar-telefone:${identificadorDe(req.body.cliente)}`, MAX_CONFIRMACOES_POR_TELEFONE, JANELA_RESERVAS_SEGUNDOS);
+      if (!porTelefone.allowed) {
+        return recusarPorExcesso(res, 'Muitas tentativas de agendamento para este contato. Aguarde alguns minutos ou fale conosco pelo WhatsApp.', JANELA_RESERVAS_SEGUNDOS);
+      }
       const tipoPagamento = req.body.tipoPagamento === 'integral' ? 'integral' : 'sinal';
       const metodoPagamento = req.body.metodoPagamento === 'cartao' ? 'cartao' : 'pix';
 
@@ -449,21 +583,34 @@ export function createAutoatendimentoRouter(eventos: Eventos) {
           });
         }
 
+        // Telefone de 11 dígitos não conta como CPF do titular (só um documento que passa no dígito verificador)
+        const cpfTitular = cliente.cpf ?? (cliente.documento && cpfValido(cliente.documento) ? cliente.documento : null);
+        const acompanhantes = lerAcompanhantes(req.body.cliente?.acompanhantes, sessao.acompanhantesPedidos ?? 0, cpfTitular);
         // Sem valor a cobrar (serviço gratuito ou sinal de 0%) não há pagamento online a esperar
         const cobranca = calcularCobranca(sessao, tipoPagamento);
         let agendamento;
         try {
-          agendamento = await criarAgendamentoTotem(sessao, cliente, { sessionToken, cobranca, metodoPagamento });
+          const { limiteAgendamentosFuturos } = await getAutoatendimentoConfig();
+          agendamento = await criarAgendamentoTotem(sessao, cliente, { sessionToken, cobranca, metodoPagamento, acompanhantes, limiteFuturos: limiteAgendamentosFuturos });
         } catch (error) {
           // Reserva já virou agendamento (o resultado guardado no Redis se perdeu): não cria outro
           if ((error as { code?: string })?.code === 'P2002') throw new HttpError(409, 'Esta reserva já foi confirmada.');
+          // Sem isto, uma reserva segurada testaria CPFs/telefones à vontade (409 = sem cadastro): cada tentativa
+          // gasta a cota do /identificar e a reserva, que custa uma das reservas do IP
+          if (error instanceof HttpError && error.codigo === 'documento-nao-encontrado') {
+            await redisService.rateLimit(`ratelimit:identificar:${ipDoCliente(req)}`, MAX_IDENTIFICACOES_POR_IP, JANELA_RESERVAS_SEGUNDOS);
+            await liberarReserva(sessionToken, sessao);
+          }
+          // Bloqueio ou teto de reservas futuras: o horário segurado volta para a agenda
+          if (error instanceof HttpError && error.codigo === CODIGO_RECUSA_TOTEM) await liberarReserva(sessionToken, sessao);
           throw error;
         }
 
         const voucher = communicationService.generateVoucher({
           id: agendamento.id,
+          // Identificação rápida: o voucher da tela não mostra nada do cadastro (quem digitou pode não ser o dono)
           clienteNome: cliente.nome,
-          clienteTelefone: cliente.telefone,
+          clienteTelefone: cliente.documento ? '' : cliente.telefone,
           terapiaNome: sessao.servicoNome,
           duracaoMin: sessao.duracao,
           data: sessao.data,
@@ -475,14 +622,30 @@ export function createAutoatendimentoRouter(eventos: Eventos) {
           statusPagamento: cobranca.rotuloVoucher,
           orientacoesCheckIn: sessao.instrucoesCheckin ? [sessao.instrucoesCheckin] : undefined,
           politicaCancelamento: politicaCancelamento(await getAutoatendimentoConfig()),
+          pessoas: sessao.pessoas,
+          // Só o nome que a pessoa digitou (o CPF não volta para a tela)
+          acompanhantes: acompanhantes.map((a) => a.nome),
+          // Ficha obrigatória: avisa quando alguém desta reserva não respondeu as perguntas no totem. Não consulta fichas
+          // antigas de propósito: a resposta diria a quem digitou um telefone ou CPF se aquela pessoa já tem ficha aqui
+          fichaPendente: (await getEmpresaConfig()).exigirAnamnese && (!cliente.ficha?.itens.length || acompanhantes.length > 0),
         });
         const resposta = { sucesso: true, agendamentoId: agendamento.id, aguardandoPagamento: cobranca.comPagamentoOnline, voucher };
+        // A confirmação por WhatsApp vai para o contato do cadastro, com o nome dele (fora da tela)
+        const doCadastro = cliente.documento
+          ? await prisma.cliente.findUnique({ where: { id: agendamento.clienteId }, select: { nome: true, telefone: true } })
+          : null;
+        const voucherEnvio = doCadastro
+          ? { ...voucher, clienteNome: semSufixoDoTotem(doCadastro.nome), clienteTelefone: doCadastro.telefone ?? '' }
+          : voucher;
 
         // O agendamento já existe: daqui em diante, falhas (ex.: Redis fora) não podem esconder o voucher do cliente
         try {
           await liberarReserva(sessionToken, sessao);
-          await redisService.setSession(chaveResultado, resposta, TTL_RESULTADO_SEGUNDOS);
-          await communicationService.enqueueTransactionalNotifications(voucher);
+          await redisService.setSession(chaveResultado, { ...resposta, identificador: identificadorDe(req.body.cliente) }, TTL_RESULTADO_SEGUNDOS);
+          // Sem esperar: um provedor lento não pode atrasar o voucher na tela do totem. Sem telefone no cadastro, nada é enviado
+          if (voucherEnvio.clienteTelefone) communicationService.enviarConfirmacao(voucherEnvio).catch((erro: unknown) => {
+            console.error('[WHATSAPP] Falha ao enviar a confirmação:', erro instanceof Error ? erro.message : 'erro desconhecido');
+          });
         } catch (error) {
           console.error('[TOTEM] Agendamento criado, mas a finalização falhou:', redactSensitiveData(error));
         }
@@ -519,7 +682,8 @@ export function createAutoatendimentoRouter(eventos: Eventos) {
   /**
    * Webhook do gateway de pagamento. Exige `x-webhook-timestamp` (segundos, até 5 min de diferença) e
    * `x-webhook-signature` = HMAC-SHA256 de `${timestamp}.${corpo}` com PAYMENT_WEBHOOK_SECRET.
-   * Corpo: { event: 'payment.succeeded', agendamentoId, valorPago, tipo: 'sinal' | 'integral' }
+   * Corpo: { event: 'payment.succeeded', agendamentoId | referencia, valorPago, tipo: 'sinal' | 'integral' }
+   * `referencia` é o que o gateway recebeu ao criar a cobrança (aleatória, gravada em referenciaPagamento).
    * Só confirma uma vez (reenvios não mudam nada) e o valor pago precisa cobrir o valor cobrado.
    */
   router.post('/webhook-pagamento', async (req, res) => {
@@ -531,18 +695,24 @@ export function createAutoatendimentoRouter(eventos: Eventos) {
         return limite.allowed ? res.status(401).json({ erro: 'Assinatura inválida.' }) : res.status(429).json({ erro: 'Muitas chamadas ao webhook.' });
       }
 
-      const { event, agendamentoId, valorPago, tipo } = req.body ?? {};
+      const { event, valorPago, tipo, referencia } = req.body ?? {};
+      const idInformado: unknown = req.body?.agendamentoId;
       if (event !== 'payment.succeeded') return res.json({ received: true });
-      if (typeof agendamentoId !== 'string') return res.status(400).json({ erro: 'agendamentoId obrigatório.' });
+      if (typeof idInformado !== 'string' && typeof referencia !== 'string') return res.status(400).json({ erro: 'agendamentoId ou referencia obrigatório.' });
       if (tipo !== 'sinal' && tipo !== 'integral') return res.status(400).json({ erro: 'tipo deve ser "sinal" ou "integral".' });
       const valor = Number(valorPago);
       if (!Number.isFinite(valor) || valor <= 0) return res.status(400).json({ erro: 'valorPago inválido.' });
 
       const agendamento = await prisma.agendamento.findUnique({
-        where: { id: agendamentoId },
-        select: { valorSinal: true, valorTotal: true, statusPagamento: true, status: true },
+        where: typeof idInformado === 'string' ? { id: idInformado } : { referenciaPagamento: referencia as string },
+        select: { id: true, valorSinal: true, valorTotal: true, statusPagamento: true, status: true, referenciaPagamento: true },
       });
       if (!agendamento) return res.status(404).json({ erro: 'Agendamento não encontrado.' });
+      // Os dois informados precisam ser do mesmo agendamento
+      if (typeof idInformado === 'string' && typeof referencia === 'string' && agendamento.referenciaPagamento !== referencia) {
+        return res.status(404).json({ erro: 'Agendamento não encontrado.' });
+      }
+      const agendamentoId = agendamento.id;
       // Reenvio de um pagamento já registrado (mesmo tipo) não muda nada, nem depois de cancelado
       const jaRegistrado = agendamento.statusPagamento === 'integral_pago' || agendamento.statusPagamento === 'pago_apos_expirar'
         || (tipo === 'sinal' && agendamento.statusPagamento === 'sinal_pago');
@@ -570,6 +740,11 @@ export function createAutoatendimentoRouter(eventos: Eventos) {
         data: { statusPagamento: novoStatus },
       });
       if (atualizado.count > 0) {
+        // Reserva com um profissional por pessoa: os agendamentos ligados ficam com o mesmo pagamento
+        await prisma.agendamento.updateMany({
+          where: { reservaPrincipalId: agendamentoId, statusPagamento: { in: ['aguardando_pagamento', 'sinal_pago'] } },
+          data: { statusPagamento: novoStatus },
+        });
         eventos.notificarMudanca(ESCOPOS.reservaTotem);
         return res.json({ received: true, atualizado: true });
       }
@@ -587,6 +762,7 @@ export function createAutoatendimentoRouter(eventos: Eventos) {
         data: { statusPagamento: 'pago_apos_expirar' },
       });
       if (tardio.count > 0) {
+        await prisma.agendamento.updateMany({ where: { reservaPrincipalId: agendamentoId }, data: { statusPagamento: 'pago_apos_expirar' } });
         console.warn(`[PAGAMENTO] Pagamento recebido para reserva expirada ou cancelada (agendamento ${agendamentoId}). Requer devolução ou remarcação.`);
         eventos.notificarMudanca(ESCOPOS.reservaTotem);
         eventos.avisarEquipe('pagamento_apos_expirar', { agendamentoId });
@@ -618,7 +794,7 @@ export function createAutoatendimentoRouter(eventos: Eventos) {
         data,
         horario,
         terapeutaNome: ag.colaborador.nome,
-        salaNome: ag.sala?.nome || 'A definir na recepção',
+        salaNome: ag.sala?.nome || '',
         valorTotal: valoresGravados(ag).valor,
         valorSinal: ag.valorSinal || 0,
         statusPagamento: ag.statusPagamento || 'pendente',

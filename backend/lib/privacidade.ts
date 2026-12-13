@@ -45,6 +45,8 @@ export const prepararCliente = <T extends ClienteBase>(cliente: T, req: Request,
     // E-mail não tem máscara útil: só a supervisão vê
     ...('email' in cliente ? { email: null } : {}),
     observacao: veSaude ? cliente.observacao : null,
+    // Bloqueio do agendamento online é assunto da gestão (admin e supervisão)
+    ...('bloqueadoAutoatendimento' in cliente ? { bloqueadoAutoatendimento: undefined, bloqueadoMotivo: undefined, bloqueadoEm: undefined } : {}),
   };
 };
 
@@ -109,6 +111,9 @@ export const prepararAgendamento = <T extends AgendamentoBase>(agendamento: T, r
   return {
     ...agendamento,
     ...('valorComissao' in agendamento && !podeVerComissao ? { valorComissao: null } : {}),
+    // Token da sessão do totem: só o servidor usa; a equipe não precisa dele
+    ...('reservaToken' in agendamento ? { reservaToken: null } : {}),
+    ...('referenciaPagamento' in agendamento ? { referenciaPagamento: null } : {}),
     // O percentual junto com o valor do atendimento daria a comissão que acabou de ser escondida
     ...(agendamento.servicos ? { servicos: agendamento.servicos.map(({ comissaoPercentual: _comissao, ...s }) => s) } : {}),
     observacoesSaude: veSaude ? agendamento.observacoesSaude : null,

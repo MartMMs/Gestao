@@ -37,6 +37,12 @@ export const travarChave = async (tx: Prisma.TransactionClient, chave: string) =
   await tx.$executeRaw`SELECT pg_advisory_xact_lock(${digest.readInt32BE(0)}::integer, ${digest.readInt32BE(4)}::integer)`;
 };
 
+// Versão compartilhada: várias transações seguram juntas; só espera quem pega a exclusiva (travarChave) da mesma chave
+export const travarChaveCompartilhada = async (tx: Prisma.TransactionClient, chave: string) => {
+  const digest = crypto.createHash('sha256').update(chave).digest();
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock_shared(${digest.readInt32BE(0)}::integer, ${digest.readInt32BE(4)}::integer)`;
+};
+
 // Uma trava por profissional, não por dia: a regra de interjornada (CLT) olha o dia anterior e o seguinte. Escala,
 // troca de turno e desligamento pegam a mesma trava, porque também conferem ou mudam a agenda dele.
 export const travarAgenda = (tx: Prisma.TransactionClient, colaboradorId: string) => travarChave(tx, `agenda:${colaboradorId}`);

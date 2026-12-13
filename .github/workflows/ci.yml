@@ -45,6 +45,10 @@ jobs:
       TOTEM_MAX_REQUISICOES_POR_MINUTO: '1000'
       TOTEM_MAX_RESERVAS_POR_IP: '100'
       TOTEM_MAX_RESERVAS_POR_IP_DIA: '10000'
+      # Vários testes confirmam reservas com o mesmo telefone
+      TOTEM_MAX_CONFIRMACOES_POR_TELEFONE: '1000'
+      # Os testes de /autoatendimento/identificar usam um IP por teste (X-Forwarded-For) contra o limite de 10 por IP
+      TRUST_PROXY: '1'
       # Os testes do modo de segurança erram senhas de propósito, sempre do mesmo IP
       LOGIN_MAX_TENTATIVAS_IP: '1000'
       LOGIN_MAX_DESAFIOS_POR_MINUTO_IP: '1000'
@@ -65,6 +69,10 @@ jobs:
           echo "::add-mask::$senha"
           echo "JWT_SECRET=$jwt" >> "$GITHUB_ENV"
           echo "E2E_PASSWORD=$senha" >> "$GITHUB_ENV"
+          webhook=$(openssl rand -hex 32)
+          echo "::add-mask::$webhook"
+          # Mesmo segredo na API e no e2e do webhook de pagamento
+          echo "PAYMENT_WEBHOOK_SECRET=$webhook" >> "$GITHUB_ENV"
       - run: npm ci
       - run: npx prisma generate --schema=prisma/schema.prisma
         working-directory: backend

@@ -10,6 +10,9 @@ datasource db {
 
 model Colaborador {
   id            String        @id @default(uuid())
+  // Empresa dona (multiempresa). Sem app.empresa_id na transação, cai na empresa padrão até a Fase B
+  empresaId String @default(dbgenerated("COALESCE(NULLIF(current_setting('app.empresa_id'::text, true), ''::text), '00000000-0000-4000-8000-000000000001'::text)"))
+  empresa   Empresa @relation(fields: [empresaId], references: [id])
   nome          String
   email         String?       @unique
   // Login sem depender de e-mail: minúsculo, único; contas antigas sem usuário entram pelo e-mail.
@@ -19,9 +22,13 @@ model Colaborador {
   especialidade String
   cargo         String?
   tipoEscala    String?       @default("6x1")
+  // Horário padrão dos dias de trabalho ("HH:MM-HH:MM"); nulo = sem turno (horário da casa). Ajuste do dia tem prioridade
+  turnoPadrao   String?
   folgasDomingoNoMes Int?     @default(2)
   cargaHorariaSemanal Int?    @default(40)
-  habilidades   String[]      @default([])
+  // Legado (texto livre): copiado para "habilidadesCadastradas" na migration 20261121120000_habilidades; não é mais lido
+  habilidadesLegado String[]  @default([]) @map("habilidades")
+  habilidadesCadastradas Habilidade[] @relation("ColaboradorHabilidades")
   papel         String        @default("collaborator")
   ativo         Boolean       @default(true)
   diasTrabalho  String?       @default("1,2,3,4,5,6")
@@ -33,10 +40,36 @@ model Colaborador {
   bloqueios     Bloqueio[]
   trocasTurno   SolicitacaoTroca[]
   escalaOverrides EscalaOverride[]
+
+  @@index([empresaId])
+  // Dono da conta da empresa: ninguém da empresa exclui, inativa ou rebaixa (regra na Fase C)
+  proprietario Boolean @default(false)
+}
+
+// Habilidades cadastradas pela supervisão; arquivar (ativa = false) tira das regras sem apagar os vínculos
+model Habilidade {
+  id              String        @id @default(uuid())
+  // Empresa dona (multiempresa). Sem app.empresa_id na transação, cai na empresa padrão até a Fase B
+  empresaId String @default(dbgenerated("COALESCE(NULLIF(current_setting('app.empresa_id'::text, true), ''::text), '00000000-0000-4000-8000-000000000001'::text)"))
+  empresa   Empresa @relation(fields: [empresaId], references: [id])
+  nome            String
+  // nome em minúsculas e sem espaços sobrando: impede "Drenagem" e "drenagem" duplicadas
+  nomeNormalizado String        
+  ativa           Boolean       @default(true)
+  criadoEm        DateTime      @default(now())
+  atualizadoEm    DateTime      @updatedAt
+  colaboradores   Colaborador[] @relation("ColaboradorHabilidades")
+  servicos        Servico[]     @relation("ServicoHabilidades")
+
+  @@index([empresaId])
+  @@unique([empresaId, nomeNormalizado])
 }
 
 model Cliente {
   id           String        @id @default(uuid())
+  // Empresa dona (multiempresa). Sem app.empresa_id na transação, cai na empresa padrão até a Fase B
+  empresaId String @default(dbgenerated("COALESCE(NULLIF(current_setting('app.empresa_id'::text, true), ''::text), '00000000-0000-4000-8000-000000000001'::text)"))
+  empresa   Empresa @relation(fields: [empresaId], references: [id])
   // Código curto para identificar o cliente na tela e no atendimento (o id é técnico)
   codigo       Int           @unique @default(autoincrement())
   nome         String
@@ -46,12 +79,26 @@ model Cliente {
   observacao   String?
   // Preenchido quando o cliente é excluído mas tem histórico: os dados pessoais são apagados e os atendimentos ficam
   removidoEm   DateTime?
-  agendamentos Agendamento[]
+  // LGPD: cliente pediu para não receber lembretes no WhatsApp
+  naoReceberWhatsapp Boolean @default(false)
+  // Totem recusa (com mensagem neutra) reservas com o telefone deste cadastro; só admin/supervisor liga e desliga
+  bloqueadoAutoatendimento Boolean  @default(false)
+  bloqueadoMotivo          String?
+  bloqueadoEm              DateTime?
+  agendamentos Agendamento[] @relation("ClienteTitular")
+  // Atendimentos em que veio como acompanhante (casal/grupo do totem)
+  acompanhou   Agendamento[] @relation("AgendamentoAcompanhantes")
+  fichas       FichaPreenchida[]
+
+  @@index([empresaId])
 }
 
 model Servico {
   id                   String        @id @default(uuid())
-  nome                 String        @unique
+  // Empresa dona (multiempresa). Sem app.empresa_id na transação, cai na empresa padrão até a Fase B
+  empresaId String @default(dbgenerated("COALESCE(NULLIF(current_setting('app.empresa_id'::text, true), ''::text), '00000000-0000-4000-8000-000000000001'::text)"))
+  empresa   Empresa @relation(fields: [empresaId], references: [id])
+  nome                 String        
   preco                Float
   duracao              Int?          @default(60)
   icone                String?       @default("spa")
@@ -61,27 +108,54 @@ model Servico {
   comissaoPercentual   Float?
   modoElegibilidade    String        @default("livre")
   cargosPermitidos     String[]      @default([])
-  habilidadesPermitidas String[]     @default([])
+  // Legado (texto livre): copiado para "habilidadesExigidas" na migration 20261121120000_habilidades; não é mais lido
+  habilidadesPermitidasLegado String[] @default([]) @map("habilidadesPermitidas")
+  habilidadesExigidas  Habilidade[]  @relation("ServicoHabilidades")
   profissionaisPermitidos String[]   @default([])
   // Inativo: some do totem e de novos agendamentos, mas continua no histórico
   ativo                Boolean       @default(true)
   // Posição no catálogo (menor primeiro)
   ordem                Int           @default(0)
+  // Some só do totem (a equipe ainda agenda); "ativo" tira de tudo
+  visivelNoTotem       Boolean       @default(true)
+  // Ocupa uma sala; desligado, o serviço não depende de sala livre
+  usaSala              Boolean       @default(false)
+  // Individual = 1/1, casal = 2/2, grupo = faixa
+  minPessoas           Int           @default(1)
+  maxPessoas           Int           @default(1)
+  // true: um profissional por pessoa (massagem a dois); false: um profissional atende todos (grupo)
+  profissionalPorPessoa Boolean      @default(false)
+  // Preço multiplicado pela quantidade de pessoas
+  precoPorPessoa       Boolean       @default(false)
+  // Pede nome/contato de cada acompanhante (só vale com maxPessoas > 1)
+  pedirDadosAcompanhantes Boolean    @default(true)
   agendamentos         Agendamento[]
+
+  @@index([empresaId])
+  @@unique([empresaId, nome])
 }
 
 model Sala {
   id           String        @id @default(uuid())
-  nome         String        @unique
+  // Empresa dona (multiempresa). Sem app.empresa_id na transação, cai na empresa padrão até a Fase B
+  empresaId String @default(dbgenerated("COALESCE(NULLIF(current_setting('app.empresa_id'::text, true), ''::text), '00000000-0000-4000-8000-000000000001'::text)"))
+  empresa   Empresa @relation(fields: [empresaId], references: [id])
+  nome         String        
   numero       Int?
   capacidade   Int           @default(1)
   ativa        Boolean       @default(true)
   descricao    String?
   agendamentos Agendamento[]
+
+  @@index([empresaId])
+  @@unique([empresaId, nome])
 }
 
 model Agendamento {
   id               String      @id @default(uuid())
+  // Empresa dona (multiempresa). Sem app.empresa_id na transação, cai na empresa padrão até a Fase B
+  empresaId String @default(dbgenerated("COALESCE(NULLIF(current_setting('app.empresa_id'::text, true), ''::text), '00000000-0000-4000-8000-000000000001'::text)"))
+  empresa   Empresa @relation(fields: [empresaId], references: [id])
   data             DateTime
   // Totem: quando o cliente autorizou o uso dos dados pessoais e de saúde (prova do consentimento, LGPD art. 8º e 11)
   consentimentoDadosEm DateTime?
@@ -102,18 +176,34 @@ model Agendamento {
   lockExpiresAt    DateTime?
   reservaOrigem    String?     @default("interno")
   observacoesSaude String?
+  // Cliente respondeu "Não poderei ir" ao lembrete do WhatsApp (o agendamento continua; a equipe decide)
+  clienteAvisouAusenciaEm DateTime?
   atualizadoEm     DateTime    @default(now()) @updatedAt
   // Reserva do totem que originou o agendamento (garante uma confirmação por reserva)
   reservaToken     String?     @unique
+  // Referência da cobrança no gateway (aleatória): o token da reserva é credencial e não sai do servidor
+  referenciaPagamento String?  @unique
+  // Serviço para mais de uma pessoa: quantas, e o cadastro de quem vem junto (nome + CPF digitados no totem)
+  quantidadePessoas Int        @default(1)
+  acompanhantes     Cliente[]  @relation("AgendamentoAcompanhantes")
+  // "Um profissional por pessoa": cada profissional tem o seu agendamento, ligado ao principal (que guarda o pagamento)
+  reservaPrincipalId String?
 
   colaborador   Colaborador @relation(fields: [colaboradorId], references: [id])
-  cliente       Cliente     @relation(fields: [clienteId], references: [id])
+  cliente       Cliente     @relation("ClienteTitular", fields: [clienteId], references: [id])
   sala          Sala?       @relation(fields: [salaId], references: [id])
   servicos      Servico[]
+
+  @@index([reservaPrincipalId])
+
+  @@index([empresaId])
 }
 
 model Bloqueio {
   id            String      @id @default(uuid())
+  // Empresa dona (multiempresa). Sem app.empresa_id na transação, cai na empresa padrão até a Fase B
+  empresaId String @default(dbgenerated("COALESCE(NULLIF(current_setting('app.empresa_id'::text, true), ''::text), '00000000-0000-4000-8000-000000000001'::text)"))
+  empresa   Empresa @relation(fields: [empresaId], references: [id])
   data          String
   horaInicio    String
   horaFim       String
@@ -121,10 +211,15 @@ model Bloqueio {
   colaboradorId String
 
   colaborador   Colaborador @relation(fields: [colaboradorId], references: [id])
+
+  @@index([empresaId])
 }
 
 model SolicitacaoTroca {
   id                String      @id @default(uuid())
+  // Empresa dona (multiempresa). Sem app.empresa_id na transação, cai na empresa padrão até a Fase B
+  empresaId String @default(dbgenerated("COALESCE(NULLIF(current_setting('app.empresa_id'::text, true), ''::text), '00000000-0000-4000-8000-000000000001'::text)"))
+  empresa   Empresa @relation(fields: [empresaId], references: [id])
   colaboradorId      String
   dataOriginal       String
   dataSolicitada     String
@@ -139,21 +234,31 @@ model SolicitacaoTroca {
 
   @@index([colaboradorId])
   @@index([status])
+
+  @@index([empresaId])
 }
 
 // Turnos padrão da escala (Regras e Turnos): opções do editor de dia e da edição em lote
 model Turno {
   id       String   @id @default(uuid())
+  // Empresa dona (multiempresa). Sem app.empresa_id na transação, cai na empresa padrão até a Fase B
+  empresaId String @default(dbgenerated("COALESCE(NULLIF(current_setting('app.empresa_id'::text, true), ''::text), '00000000-0000-4000-8000-000000000001'::text)"))
+  empresa   Empresa @relation(fields: [empresaId], references: [id])
   nome     String
   inicio   String // HH:MM
   fim      String // HH:MM (antes do início = vira a noite)
   criadoEm DateTime @default(now())
 
-  @@unique([inicio, fim])
+  @@unique([empresaId, inicio, fim])
+
+  @@index([empresaId])
 }
 
 model EscalaOverride {
   key           String      @id
+  // Empresa dona (multiempresa). Sem app.empresa_id na transação, cai na empresa padrão até a Fase B
+  empresaId String @default(dbgenerated("COALESCE(NULLIF(current_setting('app.empresa_id'::text, true), ''::text), '00000000-0000-4000-8000-000000000001'::text)"))
+  empresa   Empresa @relation(fields: [empresaId], references: [id])
   colaboradorId String
   data          String
   tipo          String?
@@ -165,16 +270,23 @@ model EscalaOverride {
 
   @@index([colaboradorId])
   @@index([data])
+
+  @@index([empresaId])
 }
 
 model ConfiguracaoAutoatendimento {
   id                           String   @id @default("default")
+  // Empresa dona (multiempresa). Sem app.empresa_id na transação, cai na empresa padrão até a Fase B
+  empresaId String @unique @default(dbgenerated("COALESCE(NULLIF(current_setting('app.empresa_id'::text, true), ''::text), '00000000-0000-4000-8000-000000000001'::text)"))
+  empresa   Empresa @relation(fields: [empresaId], references: [id])
   ativo                        Boolean  @default(true)
   exigirPagamento              Boolean  @default(true)
   percentualSinal              Float    @default(40.0)
   tempoLockMinutos             Int      @default(10)
   permitirCancelamento         Boolean  @default(true)
   tempoMinimoCancelamentoHoras Int      @default(4)
+  // Agendamentos futuros ativos por telefone aceitos pelo totem (0 = sem limite); a equipe não passa por esta trava
+  limiteAgendamentosFuturos    Int      @default(2)
   instrucoesCheckin            String?  @default("Chegue com 10 minutos de antecedência para recepção e confirmação do seu atendimento.")
   mensagemBoasVindas           String?  @default("Bem-vindo ao nosso sistema de autoatendimento. Reserve seu horário com facilidade.")
   atualizadoEm                 DateTime @updatedAt
@@ -182,6 +294,9 @@ model ConfiguracaoAutoatendimento {
 
 model ConfiguracaoEmpresa {
   id                   String   @id @default("default")
+  // Empresa dona (multiempresa). Sem app.empresa_id na transação, cai na empresa padrão até a Fase B
+  empresaId String @unique @default(dbgenerated("COALESCE(NULLIF(current_setting('app.empresa_id'::text, true), ''::text), '00000000-0000-4000-8000-000000000001'::text)"))
+  empresa   Empresa @relation(fields: [empresaId], references: [id])
   nomeEmpresa          String   @default("OmniGestão - Atendimentos & Agendamentos")
   segmento             String   @default("geral") // 'geral', 'beleza_barbearia', 'clinica_saude', 'spa_bemestar', 'estudio_fitness'
   slogan               String?  @default("Gestão inteligente e experiência de excelência para seus clientes.")
@@ -198,12 +313,39 @@ model ConfiguracaoEmpresa {
   usarComissao         Boolean  @default(true)
   // Ligado: agendar (pela equipe) e cadastrar cliente exigem ficha de anamnese preenchida
   exigirAnamnese       Boolean  @default(false)
+  // Serviço "por habilidade": 'sempre' (totem e agenda exigem), 'apenas_totem' (agenda só avisa) ou 'desligado'
+  exigenciaHabilidades String   @default("sempre")
+  // Horário de funcionamento: vale para a agenda da equipe, o totem e a grade. Limite = último início aceito (null = até fechar)
+  horaAbertura          String   @default("09:00")
+  horaFechamento        String   @default("21:00")
+  horaLimiteAgendamento String?
+  diasFuncionamento     Int[]    @default([0, 1, 2, 3, 4, 5, 6])
+  // Exceções por data: [{ data: "AAAA-MM-DD", fechado, abertura, fechamento, motivo }] (shared/agenda.ts DiaEspecial)
+  diasEspeciais         Json     @default("[]")
+  // Modo Solo (uma pessoa atende): esconde as telas de equipe e a agenda segue o "Meu Horário" em vez do horário acima
+  modoSolo              Boolean  @default(false)
+  // Meu Horário: [{ aberto, inicio, fim, almocoInicio, almocoFim }] de domingo a sábado (shared/agenda.ts HorarioDoDia)
+  meuHorario            Json     @default("[]")
+  // Almoço trocado numa data: [{ data, inicio, fim }] (inicio/fim null = sem almoço nesse dia)
+  almocosDoDia          Json     @default("[]")
+  // Link público: antecedência mínima (min, 0 = sem mínimo) e se o último atendimento pode passar do fechamento
+  antecedenciaMinimaMinutos Int     @default(0)
+  permitirPassarFechamento  Boolean @default(false)
+  // Lembretes de WhatsApp escritos pela casa, com chaves ({nome}, {horario}...). Vazio = mensagem padrão; várias = sorteia
+  mensagensLembrete     String[] @default([])
+  // Lembrete pergunta "1 = Sim, confirmo / 2 = Não poderei ir" (respostas lidas pelo WhatsApp por QR code)
+  lembretePedeConfirmacao Boolean @default(false)
+  // Versão do formulário de anamnese (CampoFormulario). 0 = ainda não inicializado: o primeiro uso cria os campos do segmento
+  formularioVersao     Int      @default(0)
   atualizadoEm         DateTime @updatedAt
 }
 // Trilha de auditoria: cada abertura do histórico (com dados de saúde) de um cliente.
 // Sem chave estrangeira de propósito: o registro sobrevive à exclusão do cliente ou do colaborador.
 model AcessoHistoricoCliente {
   id            String   @id @default(uuid())
+  // Empresa dona (multiempresa). Sem app.empresa_id na transação, cai na empresa padrão até a Fase B
+  empresaId String @default(dbgenerated("COALESCE(NULLIF(current_setting('app.empresa_id'::text, true), ''::text), '00000000-0000-4000-8000-000000000001'::text)"))
+  empresa   Empresa @relation(fields: [empresaId], references: [id])
   colaboradorId String
   clienteId     String
   ip            String?
@@ -212,11 +354,16 @@ model AcessoHistoricoCliente {
 
   @@index([clienteId, criadoEm])
   @@index([colaboradorId, criadoEm])
+
+  @@index([empresaId])
 }
 
 // Quem mudou o quê nas decisões financeiras e de catálogo (preço, comissão, serviço fora de linha, cobrança)
 model RegistroAuditoria {
   id        String   @id @default(uuid())
+  // Empresa dona (multiempresa). Sem app.empresa_id na transação, cai na empresa padrão até a Fase B
+  empresaId String @default(dbgenerated("COALESCE(NULLIF(current_setting('app.empresa_id'::text, true), ''::text), '00000000-0000-4000-8000-000000000001'::text)"))
+  empresa   Empresa @relation(fields: [empresaId], references: [id])
   usuarioId String?
   acao      String
   alvo      String
@@ -225,4 +372,118 @@ model RegistroAuditoria {
   criadoEm  DateTime @default(now())
 
   @@index([criadoEm])
+
+  @@index([empresaId])
+}
+
+// Pergunta do formulário de anamnese configurável (shared/formularioAnamnese.ts). Nunca é apagada: arquivar = ativa false
+model CampoFormulario {
+  id              String   @id @default(uuid())
+  // Empresa dona (multiempresa). Sem app.empresa_id na transação, cai na empresa padrão até a Fase B
+  empresaId String @default(dbgenerated("COALESCE(NULLIF(current_setting('app.empresa_id'::text, true), ''::text), '00000000-0000-4000-8000-000000000001'::text)"))
+  empresa   Empresa @relation(fields: [empresaId], references: [id])
+  // Slug estável: liga a pergunta aos campos legados da ficha (ex.: "gestante")
+  chave           String   
+  rotulo          String
+  ajuda           String?
+  tipo            String   // 'sim_nao' | 'escolha_unica' | 'multipla_escolha' | 'texto_livre'
+  opcoes          String[] @default([])
+  canal           String   @default("ambos") // 'ambos' | 'apenas_totem' | 'apenas_profissional'
+  obrigatorio     Boolean  @default(false)
+  dadoSensivel    Boolean  @default(true)
+  respostasAlerta String[] @default([])
+  ordem           Int      @default(0)
+  ativa           Boolean  @default(true)
+  // Versão do formulário em que este campo mudou por último
+  versao          Int      @default(1)
+  criadoEm        DateTime @default(now())
+  atualizadoEm    DateTime @updatedAt
+
+  @@index([empresaId])
+  @@unique([empresaId, chave])
+}
+
+// Ficha preenchida: cópia imutável das perguntas e respostas de quando foi salva (renomear ou arquivar um campo
+// depois não muda a ficha antiga). vinculadaAoCliente false = respondida no totem por um cadastro já existente:
+// fica só no agendamento (quem está no totem não provou ser o dono do cadastro)
+model FichaPreenchida {
+  id                String   @id @default(uuid())
+  // Empresa dona (multiempresa). Sem app.empresa_id na transação, cai na empresa padrão até a Fase B
+  empresaId String @default(dbgenerated("COALESCE(NULLIF(current_setting('app.empresa_id'::text, true), ''::text), '00000000-0000-4000-8000-000000000001'::text)"))
+  empresa   Empresa @relation(fields: [empresaId], references: [id])
+  clienteId         String
+  agendamentoId     String?
+  canal             String   // 'totem' | 'profissional'
+  vinculadaAoCliente Boolean @default(true)
+  versaoFormulario  Int
+  // { versaoFormulario, preenchidoEm, preenchidoPorCanal, itens: [{ campoId, chave, rotulo, tipo, valor, alerta, dadoSensivel }] }
+  snapshot          Json
+  alertas           String[] @default([])
+  preenchidoPorId   String?
+  preenchidoEm      DateTime @default(now())
+
+  cliente Cliente @relation(fields: [clienteId], references: [id], onDelete: Cascade)
+
+  @@index([clienteId, preenchidoEm])
+  @@index([agendamentoId])
+
+  @@index([empresaId])
+}
+
+/// Empresa (cliente do SaaS). Toda tabela de negócio aponta para cá e é isolada por RLS (app.empresa_id)
+model Empresa {
+  id        String    @id @default(uuid())
+  nome      String
+  slug      String    @unique
+  segmento  String    @default("geral")
+  // ativa | trial | suspensa
+  status    String    @default("ativa")
+  trialAte  DateTime?
+  criadaEm  DateTime  @default(now())
+
+  // Plano e preço (centavos, nada de float). limiteProfissionais 0 = ilimitado
+  planoCodigo                        String  @default("scale")
+  planoNome                          String  @default("Scale")
+  limiteProfissionais                Int     @default(0)
+  profissionaisInclusos              Int     @default(1)
+  moduloAutoatendimento              Boolean @default(true)
+  moduloWhatsapp                     Boolean @default(true)
+  moduloAnamnese                     Boolean @default(true)
+  moduloRh                           Boolean @default(true)
+  valorBaseCentavos                  Int     @default(0)
+  valorPorProfissionalExtraCentavos  Int     @default(0)
+  valorModuloAutoatendimentoCentavos Int     @default(0)
+  valorModuloWhatsappCentavos        Int     @default(0)
+  valorModuloAnamneseCentavos        Int     @default(0)
+  valorModuloRhCentavos              Int     @default(0)
+  descontoPercentual                 Int     @default(0)
+  valorMensalCustomCentavos          Int?
+
+  colaboradores                Colaborador[]
+  habilidades                  Habilidade[]
+  clientes                     Cliente[]
+  servicos                     Servico[]
+  salas                        Sala[]
+  agendamentos                 Agendamento[]
+  bloqueios                    Bloqueio[]
+  solicitacoesTroca            SolicitacaoTroca[]
+  turnos                       Turno[]
+  escalaOverrides              EscalaOverride[]
+  configuracaoAutoatendimento  ConfiguracaoAutoatendimento?
+  configuracaoEmpresa          ConfiguracaoEmpresa?
+  acessosHistorico             AcessoHistoricoCliente[]
+  auditorias                   RegistroAuditoria[]
+  camposFormulario             CampoFormulario[]
+  fichas                       FichaPreenchida[]
+}
+
+/// Dono da plataforma (painel /master). Fora da multiempresa: sem empresaId e sem RLS
+model SuperAdmin {
+  id         String   @id @default(uuid())
+  nome       String
+  email      String   @unique
+  senhaHash  String
+  totpSecret String?
+  totpAtivo  Boolean  @default(false)
+  criadoEm   DateTime @default(now())
 }

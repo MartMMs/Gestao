@@ -1,7 +1,10 @@
+import { formatarDataBR } from '../../shared/datasBR';
 import { Router, Request } from 'express';
 import { Prisma } from '@prisma/client';
 import bcrypt from 'bcryptjs';
 import { prisma } from '../db';
+import { empresaPublica, getEmpresaConfig } from '../services/configService';
+import { registrarAuditoria } from '../lib/auditoria';
 import { redisService } from '../services/redisService';
 import { assinarToken, avisoTentativasSenha, chaveConferenciaSenha, getUsuario, revogarToken, tokenCsrfDaSessao, senhaAtualConfere, usuarioEhAdmin, usuarioEhSupervisor, usuarioGerenciaAgenda, verificarSupervisorToken, verificarToken, PAPEIS_VALIDOS, type Papel } from '../auth';
 import { HttpError, responderErro } from '../lib/http';
@@ -12,7 +15,8 @@ import { transacaoComTravas, travarAgenda } from '../lib/transacao';
 import { prepararBloqueio } from '../lib/privacidade';
 import { INVALIDAR_SESSOES, PAPEIS_ATENDIMENTO, validarSenha } from '../lib/usuarios';
 import { validarDisponibilidadeProfissional } from '../services/agendaService';
-import { partesNoFuso } from '../../shared/agenda';
+import { SELECT_HABILIDADE, colaboradorComHabilidades, validarHabilidadeIds } from '../services/habilidadeService';
+import { partesNoFuso, TURNO_REGEX } from '../../shared/agenda';
 import { ESCOPOS } from '../../shared/escopos';
 import { EMAIL_REGEX, MENSAGEM_USUARIO_INVALIDO, USUARIO_REGEX, normalizarNome } from '../../shared/validadores';
 
@@ -101,6 +105,13 @@ const lerCamposEscala = (body: Record<string, unknown>) => {
     }
     dados.tipoEscala = body.tipoEscala;
   }
+  if (body.turnoPadrao !== undefined) {
+    // Vazio ou null apaga (volta ao horário da casa)
+    if (body.turnoPadrao === null || body.turnoPadrao === '') dados.turnoPadrao = null;
+    else if (typeof body.turnoPadrao !== 'string' || !TURNO_REGEX.test(body.turnoPadrao) || body.turnoPadrao.slice(0, 5) === body.turnoPadrao.slice(6)) {
+      throw new HttpError(400, 'Horário de trabalho inválido. Informe entrada e saída diferentes, no formato HH:MM.');
+    } else dados.turnoPadrao = body.turnoPadrao;
+  }
   if (typeof body.especialidade === 'string') dados.especialidade = body.especialidade.trim().slice(0, LIMITE_ESPECIALIDADE);
   for (const campo of ['folgasDomingoNoMes', 'cargaHorariaSemanal'] as const) {
     if (body[campo] === undefined) continue;
@@ -112,22 +123,31 @@ const lerCamposEscala = (body: Record<string, unknown>) => {
     }
     dados[campo] = numero;
   }
-  if (body.habilidades !== undefined) {
-    dados.habilidades = Array.isArray(body.habilidades)
-      ? body.habilidades.filter((h): h is string => typeof h === 'string' && h.trim() !== '').map((h) => h.trim())
-      : [];
-  }
   return dados;
 };
 
 export function createColaboradoresRouter(eventos: Eventos) {
   const router = Router();
   const notificar = () => eventos.notificarMudanca(ESCOPOS.equipe);
+  // Segundo profissional ativo: o Modo Solo deixa de fazer sentido e desliga sozinho (escala, RH e o Meu Horário
+  // ficam guardados; é só ligar de novo). updateMany com modoSolo no filtro: dois pedidos juntos desligam uma vez só
+  const desligarModoSoloSeEquipe = async (req: Request) => {
+    const profissionais = await prisma.colaborador.count({ where: { ativo: true, papel: { in: PAPEIS_ATENDIMENTO } } });
+    if (profissionais < 2) return;
+    const antes = await getEmpresaConfig();
+    const { count } = await prisma.configuracaoEmpresa.updateMany({ where: { id: 'default', modoSolo: true }, data: { modoSolo: false } });
+    if (!count) return;
+    const depois = await prisma.configuracaoEmpresa.findUniqueOrThrow({ where: { id: 'default' } });
+    await registrarAuditoria(req, { acao: 'empresa.modo_solo', alvo: 'Modo Solo (desligado ao ativar outro profissional)', antes, depois, campos: ['modoSolo'] });
+    eventos.emitirConfigEmpresa(empresaPublica(depois));
+  };
 
   router.get('/colaboradores', verificarToken, async (req, res) => {
     try {
       // Colaboradores desativados (removidos com histórico) não aparecem na equipe
-      const equipe = await prisma.colaborador.findMany({ where: { ativo: true }, include: { bloqueios: true }, orderBy: { nome: 'asc' } });
+      const equipe = (await prisma.colaborador.findMany({
+        where: { ativo: true }, include: { bloqueios: true, habilidadesCadastradas: SELECT_HABILIDADE }, orderBy: { nome: 'asc' },
+      })).map(colaboradorComHabilidades);
       // Usuário de acesso (login) e "senha provisória pendente" só para quem gerencia contas: para os demais seriam a
       // lista de alvos de quem tenta adivinhar senhas. A própria conta sempre vê os seus
       if (usuarioEhSupervisor(req)) return res.json(equipe);
@@ -164,6 +184,8 @@ export function createColaboradoresRouter(eventos: Eventos) {
       await garantirNomeLivre(nome);
 
       const camposEscala = lerCamposEscala(req.body);
+      // Admin não atende: fica fora de habilidades (e da escala)
+      const habilidadeIds = papel === 'admin' ? undefined : await validarHabilidadeIds(prisma, req.body.habilidadeIds);
       // A tela não pede mais especialidade: sem ela, vale o cargo (a especialidade é o rótulo da lista e do totem)
       const especialidade = (camposEscala.especialidade as string | undefined) || (camposEscala.cargo as string | undefined) || '';
       const novoColaborador = await prisma.colaborador.create({
@@ -183,10 +205,13 @@ export function createColaboradoresRouter(eventos: Eventos) {
           // Senha provisória vista pela supervisão: a pessoa escolhe a dela no primeiro acesso
           trocarSenha: true,
           ativo: true,
+          ...(habilidadeIds?.length ? { habilidadesCadastradas: { connect: habilidadeIds.map((hid) => ({ id: hid })) } } : {}),
         } as Prisma.ColaboradorCreateInput,
+        include: { habilidadesCadastradas: SELECT_HABILIDADE },
       });
+      if (PAPEIS_ATENDIMENTO.includes(papel)) await desligarModoSoloSeEquipe(req);
       notificar();
-      res.status(201).json(novoColaborador);
+      res.status(201).json(colaboradorComHabilidades(novoColaborador));
     } catch (error) {
       responderErro(res, traduzirConflito(error), 'Erro ao criar colaborador');
     }
@@ -242,6 +267,11 @@ export function createColaboradoresRouter(eventos: Eventos) {
         dados.papel = req.body.papel;
       }
       const rebaixaAdmin = alvo.papel === 'admin' && dados.papel !== undefined && dados.papel !== 'admin';
+      // Habilidades: lista completa (substitui). Quem fica admin sai de todas (admin não atende)
+      const papelFinal = (dados.papel as string | undefined) ?? alvo.papel;
+      const atuais = (await prisma.habilidade.findMany({ where: { colaboradores: { some: { id } } }, select: { id: true } })).map((h) => h.id);
+      const habilidadeIds = papelFinal === 'admin' ? [] : await validarHabilidadeIds(prisma, req.body.habilidadeIds, atuais);
+      if (habilidadeIds !== undefined) dados.habilidadesCadastradas = { set: habilidadeIds.map((hid) => ({ id: hid })) };
       if (req.body.senha) {
         // A própria senha tem um caminho só (com auditoria e sessão nova): POST /api/minha-senha
         if (propriaConta) return res.status(400).json({ erro: 'A sua própria senha não muda pelo cadastro da equipe. Peça a outro supervisor ou administrador para redefini-la.' });
@@ -273,11 +303,13 @@ export function createColaboradoresRouter(eventos: Eventos) {
           if (!(await tx.colaborador.count({ where: { papel: 'admin', ativo: true, id: { not: id } } }))) {
             throw new HttpError(400, 'Esta é a única conta de administrador ativa. Promova outra pessoa a administrador antes de mudar esta.');
           }
-          return tx.colaborador.update({ where: { id }, data: dados, omit: { versaoToken: false } });
+          return tx.colaborador.update({ where: { id }, data: dados, omit: { versaoToken: false }, include: { habilidadesCadastradas: SELECT_HABILIDADE } });
         })
-        : await prisma.colaborador.update({ where: { id }, data: dados, omit: { versaoToken: false } });
-      if (dados.versaoToken) eventos.encerrarSessoesDoUsuario(id);
-      const { versaoToken, ...colaboradorPublico } = colaboradorAtualizado;
+        : await prisma.colaborador.update({ where: { id }, data: dados, omit: { versaoToken: false }, include: { habilidadesCadastradas: SELECT_HABILIDADE } });
+      // Papel mudou: o socket reconecta sozinho e entra nas salas do papel novo (senão um supervisor promovido a
+      // admin seguiria recebendo avisos de supervisor, e quem perdeu a recepção seguiria recebendo os dela)
+      if (dados.versaoToken || dados.papel !== undefined) eventos.encerrarSessoesDoUsuario(id);
+      const { versaoToken, ...colaboradorPublico } = colaboradorComHabilidades(colaboradorAtualizado);
       // Própria conta com credencial nova: a sessão desta aba é trocada por uma nova (como em /minha-senha), em vez de
       // cair como "sessão expirada"; a antiga e as das outras abas/aparelhos deixam de valer
       if (propriaConta && dados.versaoToken) {
@@ -290,6 +322,7 @@ export function createColaboradoresRouter(eventos: Eventos) {
       }
       // Senha provisória nova: os chutes contra a antiga não podem bloquear a pessoa de criar a dela
       if (dados.senha) await redisService.deleteKey(chaveConferenciaSenha(id));
+      if (dados.papel !== undefined) await desligarModoSoloSeEquipe(req);
       notificar();
       res.json(colaboradorPublico);
     } catch (error) {
@@ -347,7 +380,7 @@ export function createColaboradoresRouter(eventos: Eventos) {
           const { count } = await tx.agendamento.updateMany({ where: { id: ag.id, colaboradorId: id, status: 'scheduled' }, data: { status: 'cancelled' } });
           if (count === 0) continue;
           const { data, horario } = partesNoFuso(ag.data);
-          canceladosLista.push(`${data.split('-').reverse().join('/')} às ${horario} (${ag.cliente?.nome ?? 'cliente'})`);
+          canceladosLista.push(`${formatarDataBR(data)} às ${horario} (${ag.cliente?.nome ?? 'cliente'})`);
         }
         const cancelados = canceladosLista.length;
 

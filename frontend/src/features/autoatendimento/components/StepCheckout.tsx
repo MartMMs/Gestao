@@ -1,8 +1,11 @@
+import { dataHumana } from './StepIdentification';
 import React, { useEffect, useState } from 'react';
 import { AutoatendimentoReservaSession, Voucher } from '../../../types';
 import { confirmarPagamentoAutoatendimento, type DadosClienteTotem } from '../services/autoatendimentoService';
-import { formatarReais } from '../utils/moeda';
+import { formatarReais } from '../../../utils/formatters';
 import { mensagemDeErro } from '../utils/erros';
+import { MENSAGEM_PERGUNTAS_MUDARAM } from '@shared/formularioAnamnese';
+import { TurnstileWidget } from './TurnstileWidget';
 
 interface StepCheckoutProps {
   reservation: AutoatendimentoReservaSession;
@@ -10,6 +13,8 @@ interface StepCheckoutProps {
   onPaymentSuccess: (voucher: Voucher) => void;
   onExpired: () => void;
   onBack: () => void;
+  /** Cloudflare Turnstile ligado no servidor: a confirmação leva o token do desafio */
+  turnstileSiteKey?: string;
 }
 
 export function StepCheckout({
@@ -18,7 +23,11 @@ export function StepCheckout({
   onPaymentSuccess,
   onExpired,
   onBack,
+  turnstileSiteKey,
 }: StepCheckoutProps) {
+  const [turnstileToken, setTurnstileToken] = useState<string | null>(null);
+  // Cada token vale um envio: depois de uma recusa o widget é montado de novo e pede outro desafio
+  const [tentativaDesafio, setTentativaDesafio] = useState(0);
   // Cronômetro regressivo sincronizado com a trava da reserva no servidor
   const totalSeconds = Math.max(60, (reservation.tempoLockMinutos || 10) * 60);
   const [remainingSeconds, setRemainingSeconds] = useState<number>(() =>
@@ -29,6 +38,9 @@ export function StepCheckout({
   const [copiedPix, setCopiedPix] = useState(false);
   const [isProcessing, setIsProcessing] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const desafio = turnstileSiteKey ? (
+    <TurnstileWidget key={tentativaDesafio} siteKey={turnstileSiteKey} onToken={(t) => { setTurnstileToken(t); if (t) setError(null); }} onErro={setError} />
+  ) : null;
 
   // Cartão: só aparece quando o gateway aceita cartão (cartaoOnlineDisponivel)
   const [cardNumber, setCardNumber] = useState('');
@@ -96,6 +108,10 @@ export function StepCheckout({
       setError('Confira os dados do cartão: número, validade (MM/AA), CVV e nome impresso.');
       return;
     }
+    if (turnstileSiteKey && !turnstileToken) {
+      setError('Conclua a verificação anti-robô acima para confirmar.');
+      return;
+    }
     setIsProcessing(true);
     setError(null);
 
@@ -106,12 +122,14 @@ export function StepCheckout({
         cliente: clientData,
         metodoPagamento: isSemPagamento ? 'presencial_no_local' : metodoPagamento,
         tipoPagamento: isSemPagamento ? 'local' : tipoPagamento,
+        ...(turnstileToken ? { turnstileToken } : {}),
       });
 
       onPaymentSuccess(res.voucher);
     } catch (err: unknown) {
       setError(mensagemDeErro(err, 'Falha ao processar agendamento.'));
       setIsProcessing(false);
+      if (turnstileSiteKey) { setTurnstileToken(null); setTentativaDesafio((n) => n + 1); }
     }
   };
 
@@ -121,7 +139,7 @@ export function StepCheckout({
   return (
     <div className="space-y-6">
       <div className="text-center max-w-xl mx-auto space-y-2">
-        <span className="text-[11px] font-bold tracking-[0.2em] uppercase text-primary bg-primary/10 px-3 py-1 rounded-full">
+        <span className="inline-block max-w-full text-center text-xs font-bold tracking-[0.2em] uppercase text-primary bg-primary/10 px-3 py-1 rounded-2xl">
           Etapa 4 de 4 · {isSemPagamento ? 'Confirmação do Agendamento' : 'Garantia da Reserva'}
         </span>
         <h2 className="text-2xl sm:text-3xl font-headline text-primary">
@@ -144,42 +162,60 @@ export function StepCheckout({
             <div>
               <h3 className="text-sm sm:text-base font-bold text-emerald-700">Pagamento Presencial na Recepção</h3>
               <p className="text-xs text-on-surface-variant leading-relaxed">
-                Não é necessário pagar online agora. Ao confirmar, seu horário e terapeuta ficam 100% garantidos!
+                Não é necessário pagar online agora. Ao confirmar, seu horário fica garantido.
               </p>
             </div>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 border-t border-b border-outline-variant/15 py-4 text-xs">
             <div>
-              <span className="text-outline-variant uppercase text-[11px] font-bold block">Produtos / Serviços</span>
+              <span className="text-on-surface-variant uppercase text-xs font-bold block">Produtos / Serviços</span>
               <span className="font-bold text-on-surface text-sm">{reservation.servicoNome} ({reservation.duracao} min)</span>
             </div>
+            {(reservation.pessoas ?? 1) > 1 && (
+              <div>
+                <span className="text-on-surface-variant uppercase text-xs font-bold block">Pessoas</span>
+                <span className="font-bold text-on-surface">
+                  {reservation.pessoas} pessoas
+                  {!!clientData.acompanhantes?.length && ` (com ${clientData.acompanhantes.map((a) => a.nome).join(', ')})`}
+                </span>
+              </div>
+            )}
             <div>
-              <span className="text-outline-variant uppercase text-[11px] font-bold block">Data & Horário</span>
-              <span className="font-bold text-primary text-sm">{reservation.data} às {reservation.horario}</span>
+              <span className="text-on-surface-variant uppercase text-xs font-bold block">Data & Horário</span>
+              <span className="font-bold text-primary text-sm">{dataHumana(reservation.data)} às {reservation.horario}</span>
             </div>
+            {reservation.salaNome && (
+              <div>
+                <span className="text-on-surface-variant uppercase text-xs font-bold block">Espaço / Sala</span>
+                <span className="font-bold text-on-surface">{reservation.salaNome}</span>
+              </div>
+            )}
             <div>
-              <span className="text-outline-variant uppercase text-[11px] font-bold block">Espaço / Sala</span>
-              <span className="font-bold text-on-surface">{reservation.salaNome}</span>
-            </div>
-            <div>
-              <span className="text-outline-variant uppercase text-[11px] font-bold block">Profissional Responsável</span>
+              <span className="text-on-surface-variant uppercase text-xs font-bold block">Profissional Responsável</span>
               <span className="font-bold text-on-surface">{reservation.terapeutaNome}</span>
             </div>
             <div>
-              <span className="text-outline-variant uppercase text-[11px] font-bold block">Cliente</span>
-              <span className="font-bold text-on-surface">{clientData.nome} ({clientData.telefone})</span>
+              <span className="text-on-surface-variant uppercase text-xs font-bold block">Cliente</span>
+              <span className="font-bold text-on-surface">{clientData.documento ? 'Cadastro já existente' : `${clientData.nome} (${clientData.telefone})`}</span>
             </div>
             <div>
-              <span className="text-outline-variant uppercase text-[11px] font-bold block">Valor Total a Pagar na Recepção</span>
+              <span className="text-on-surface-variant uppercase text-xs font-bold block">Valor Total a Pagar na Recepção</span>
               <span className="font-bold text-emerald-600 text-base">{formatarReais(reservation.valorTotal)}</span>
             </div>
           </div>
 
+          {desafio}
           {error && (
-            <div className="p-4 rounded-xl bg-error/10 border border-error/30 text-error text-xs flex items-center gap-2">
+            <div className="p-4 rounded-xl bg-error/10 border border-error/30 text-error text-xs flex flex-wrap items-center gap-2">
               <span className="material-symbols-outlined text-[18px]">error</span>
               <span>{error}</span>
+              {/* As perguntas mudaram no meio do caminho: a ficha (passo anterior) busca as novas ao abrir */}
+              {error === MENSAGEM_PERGUNTAS_MUDARAM && (
+                <button type="button" onClick={onBack} className="min-h-11 px-4 rounded-xl bg-error text-on-error font-bold uppercase tracking-widest">
+                  Responder a ficha de novo
+                </button>
+              )}
             </div>
           )}
 
@@ -202,7 +238,7 @@ export function StepCheckout({
                 </>
               )}
             </button>
-            <p className="text-center text-[11px] text-on-surface-variant">
+            <p className="text-center text-xs text-on-surface-variant">
               Emitiremos seu voucher oficial digital com orientações de chegada e política de cancelamento.
             </p>
           </div>
@@ -229,15 +265,22 @@ export function StepCheckout({
               />
             </div>
 
-            <p className="text-[11px] text-on-surface-variant">
+            <p className="text-xs text-on-surface-variant">
               Após {Math.round(totalSeconds / 60)} minutos, o horário será liberado automaticamente para outros clientes.
             </p>
           </div>
 
+          {desafio}
           {error && (
-            <div className="p-4 rounded-xl bg-error/10 border border-error/30 text-error text-xs flex items-center gap-2">
+            <div className="p-4 rounded-xl bg-error/10 border border-error/30 text-error text-xs flex flex-wrap items-center gap-2">
               <span className="material-symbols-outlined text-[18px]">error</span>
               <span>{error}</span>
+              {/* As perguntas mudaram no meio do caminho: a ficha (passo anterior) busca as novas ao abrir */}
+              {error === MENSAGEM_PERGUNTAS_MUDARAM && (
+                <button type="button" onClick={onBack} className="min-h-11 px-4 rounded-xl bg-error text-on-error font-bold uppercase tracking-widest">
+                  Responder a ficha de novo
+                </button>
+              )}
             </div>
           )}
 
@@ -262,8 +305,8 @@ export function StepCheckout({
               <p className="text-2xl font-bold font-headline text-on-surface mb-1">
                 {formatarReais(reservation.valorSinal)}
               </p>
-              <p className="text-[11px] text-on-surface-variant">
-                Garante a sala e o profissional agora. O restante de {formatarReais(valorRestante)} é pago na recepção.
+              <p className="text-xs text-on-surface-variant">
+                Garante o seu horário agora. O restante de {formatarReais(valorRestante)} é pago na recepção.
               </p>
             </div>
 
@@ -286,7 +329,7 @@ export function StepCheckout({
               <p className="text-2xl font-bold font-headline text-on-surface mb-1">
                 {formatarReais(reservation.valorTotal)}
               </p>
-              <p className="text-[11px] text-on-surface-variant">
+              <p className="text-xs text-on-surface-variant">
                 Experiência completa 100% quitada antecipadamente. Ao chegar, basta apresentar seu comprovante.
               </p>
             </div>
@@ -343,7 +386,7 @@ export function StepCheckout({
                   fill="currentColor"
                 />
               </svg>
-              <span className="text-[10px] font-bold uppercase tracking-wider text-primary mt-1">
+              <span className="text-xs font-bold uppercase tracking-wider text-primary mt-1">
                 PIX BACEN
               </span>
             </div>
@@ -351,7 +394,7 @@ export function StepCheckout({
             <div className="flex-1 space-y-3 w-full">
               <div>
                 <p className="text-xs font-bold text-on-surface">Escaneie o QR Code ou copie o código</p>
-                <p className="text-[11px] text-on-surface-variant">
+                <p className="text-xs text-on-surface-variant">
                   Abra o aplicativo do seu banco, escolha <strong>Pix Copia e Cola</strong> e efetue o pagamento de <strong>{formatarReais(valorCobrado)}</strong>.
                 </p>
               </div>
@@ -361,7 +404,7 @@ export function StepCheckout({
                   type="text"
                   readOnly
                   value={pixCode ?? 'Código Pix indisponível no momento'}
-                  className="w-full bg-surface-container-low border border-outline-variant/30 rounded-xl p-2.5 text-[11px] font-mono text-on-surface-variant truncate select-all"
+                  className="w-full bg-surface-container-low border border-outline-variant/30 rounded-xl p-2.5 text-xs font-mono text-on-surface-variant truncate select-all"
                 />
                 <button
                   type="button"
@@ -397,7 +440,7 @@ export function StepCheckout({
                     </>
                   )}
                 </button>
-                <p className="mt-2 text-[11px] text-on-surface-variant text-center">
+                <p className="mt-2 text-xs text-on-surface-variant text-center">
                   Sua reserva fica registrada como aguardando pagamento até o banco confirmar o PIX.
                 </p>
               </div>
@@ -500,7 +543,7 @@ export function StepCheckout({
           className="disabled:opacity-50 disabled:cursor-not-allowed px-5 py-2.5 rounded-xl border border-outline-variant/30 text-xs font-bold uppercase tracking-wider text-on-surface-variant hover:text-primary transition-colors flex items-center gap-1.5"
         >
           <span className="material-symbols-outlined text-[16px]">arrow_back</span>
-          <span>Voltar para Ficha de Saúde</span>
+          <span>Voltar para seus dados</span>
         </button>
       </div>
     </div>

@@ -1,0 +1,24 @@
+# API do Kore Gestão na VPS (instalada pelo scripts/setup-vps.sh em /etc/systemd/system/kore-api.service).
+# Mesmo entrypoint do deploy e da apresentação: tsx sobre backend/server.ts (o build gera só o frontend).
+# Atualizações: SERVICO_API=kore-api ./scripts/deploy-producao.sh (backup, migrations e rollback)
+[Unit]
+Description=Kore Gestao - API
+After=network-online.target postgresql.service redis-server.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=kore
+Group=kore
+WorkingDirectory=/var/www/kore-gestao/backend
+EnvironmentFile=/var/www/kore-gestao/.env
+ExecStart=/usr/bin/node /var/www/kore-gestao/node_modules/tsx/dist/cli.mjs server.ts
+Restart=always
+RestartSec=5
+# Endurecimento básico: sem ganho de privilégio, /tmp próprio, /usr /boot /etc somente leitura
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+
+[Install]
+WantedBy=multi-user.target
