@@ -45,6 +45,8 @@ jobs:
       TOTEM_MAX_REQUISICOES_POR_MINUTO: '1000'
       TOTEM_MAX_RESERVAS_POR_IP: '100'
       TOTEM_MAX_RESERVAS_POR_IP_DIA: '10000'
+      # Vários testes confirmam reservas com o mesmo telefone
+      TOTEM_MAX_CONFIRMACOES_POR_TELEFONE: '1000'
       # Os testes de /autoatendimento/identificar usam um IP por teste (X-Forwarded-For) contra o limite de 10 por IP
       TRUST_PROXY: '1'
       # Os testes do modo de segurança erram senhas de propósito, sempre do mesmo IP

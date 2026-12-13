@@ -92,6 +92,7 @@ class RedisManager {
   private client: Redis | null = null;
   private memoria = new InMemoryRedisFallback();
   private isConnected = false;
+  private avisouLimiteEmMemoria = false;
   // Fora de produção (uma instância, desenvolvimento) a memória local substitui o Redis
   private readonly permiteMemoria = !config.producao;
 
@@ -283,9 +284,15 @@ class RedisManager {
     } catch {
       // Fallback
     }
-    const count = await this.memoriaOuFalha().incr(key);
+    // Contador não guarda dado de ninguém: sem Redis (até em produção) conta na memória desta instância em vez de
+    // derrubar a rota com 503. shortcut: com várias instâncias cada uma conta à parte, use Redis de alta disponibilidade
+    if (!this.permiteMemoria && !this.avisouLimiteEmMemoria) {
+      this.avisouLimiteEmMemoria = true;
+      console.warn('[REDIS] Indisponível: limites de tentativas contando na memória desta instância.');
+    }
+    const count = await this.memoria.incr(key);
     if (count === 1) {
-      await this.memoriaOuFalha().expire(key, windowSeconds);
+      await this.memoria.expire(key, windowSeconds);
     }
     return {
       allowed: count <= maxRequests,

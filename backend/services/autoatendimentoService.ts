@@ -3,6 +3,10 @@ import { prisma } from '../db';
 import { HttpError } from '../lib/http';
 import { transacaoComTravas, travarAgenda, travarChave } from '../lib/transacao';
 import { redisService } from './redisService';
+import { MENSAGEM_RECUSA_NEUTRA, excedeLimiteFuturos, telefoneBloqueado } from './antiTroteService';
+
+// Recusa do anti-trote (bloqueio ou teto de reservas futuras): a rota solta o horário segurado
+export const CODIGO_RECUSA_TOTEM = 'recusa-totem';
 import {
   blocosDoIntervalo,
   chaveTravaProfissional,
@@ -200,6 +204,7 @@ export const validarConfigAutoatendimento = (entrada: unknown) => {
   // Reserva temporária curta: cada uma trava profissional e sala, então um teto alto facilita travar a agenda
   inteiro('tempoLockMinutos', 2, 20);
   inteiro('tempoMinimoCancelamentoHoras', 0, 168);
+  inteiro('limiteAgendamentosFuturos', 0, 50);
   for (const campo of ['instrucoesCheckin', 'mensagemBoasVindas']) {
     const valor = body[campo];
     if (valor === undefined) continue;
@@ -368,7 +373,7 @@ const clienteDoAcompanhante = async (tx: Prisma.TransactionClient, acompanhante:
 export const criarAgendamentoTotem = async (
   sessao: SessaoReserva,
   cliente: ClienteTotem,
-  opcoes: { sessionToken: string; cobranca: Cobranca; metodoPagamento: string; acompanhantes?: Acompanhante[] },
+  opcoes: { sessionToken: string; cobranca: Cobranca; metodoPagamento: string; acompanhantes?: Acompanhante[]; limiteFuturos?: number },
 ) => {
   // Sessão gravada antes desta versão (reserva em andamento durante a atualização): um profissional
   const terapeutaIds = sessao.terapeutaIds?.length ? sessao.terapeutaIds : [sessao.terapeutaId];
@@ -396,8 +401,9 @@ export const criarAgendamentoTotem = async (
       throw new HttpError(409, 'A sala deste horário acabou de ser ocupada. Por favor, escolha outro horário.');
     }
 
-    // O totem limita reservas por dispositivo/IP (em /reservar-slot), nunca pelo telefone digitado: sem código por SMS,
-    // qualquer limite por telefone revelaria quantas reservas o número tem e permitiria travar o telefone de outra pessoa.
+    // Além do limite por dispositivo/IP (em /reservar-slot), há teto de reservas futuras e bloqueio pelo telefone (abaixo).
+    // As duas recusas usam a mesma mensagem neutra (nada revela reservas ou bloqueio do número). Sem código por SMS,
+    // quem digita o número de outra pessoa pode esbarrar no teto dela: aceito como custo do anti-trote.
     // Cliente que volta é reconhecida por nome + telefone, e pelo CPF quando os dois lados o têm. Nada é recusado
     // (homônimo com outro telefone, CPF divergente): a recusa revelaria se o nome ou o CPF já estão cadastrados.
     // Quem não confere ganha um cadastro à parte, com sufixo interno, para não ligar a reserva (e, no check-in, a
@@ -405,7 +411,7 @@ export const criarAgendamentoTotem = async (
     // O sufixo leva só os 2 últimos dígitos do telefone, o mesmo que a máscara de privacidade mostra.
     const base = cliente.nome.slice(0, 95).trimEnd();
     const nomesAceitos = [normalizarNome(cliente.nome), normalizarNome(base)];
-    let existente: { id: string } | undefined;
+    let existente: { id: string; telefone?: string | null } | undefined;
     if (cliente.documento) {
       // Identificação rápida: o cadastro é relido aqui (a tela só soube que existe); sumiu ou ficou ambíguo, a pessoa preenche os dados
       existente = (await clienteDoDocumento(tx, cliente.documento)) ?? undefined;
@@ -424,6 +430,16 @@ export const criarAgendamentoTotem = async (
       // A exclusão trava o nome com sufixo, não o nome digitado: a trava do cadastro garante que ele ainda está ativo
       await travarChave(tx, `cliente:${existente.id}`);
       if (!(await tx.cliente.findFirst({ where: { id: existente.id, removidoEm: null }, select: { id: true } }))) existente = undefined;
+    }
+    // Anti-trote, pelo telefone (o do cadastro na identificação rápida): o nome digitado não importa. A trava do
+    // telefone faz duas confirmações simultâneas do mesmo número contarem uma depois da outra
+    const telefoneReserva = apenasDigitos(cliente.documento ? existente?.telefone : cliente.telefone);
+    if (telefoneReserva) await travarChave(tx, `telefone:${telefoneReserva}`);
+    const cadastroBloqueado = !!existente && !!(await tx.cliente.findFirst({ where: { id: existente.id, bloqueadoAutoatendimento: true }, select: { id: true } }));
+    if (cadastroBloqueado || await telefoneBloqueado(tx, telefoneReserva)) throw new HttpError(403, MENSAGEM_RECUSA_NEUTRA, CODIGO_RECUSA_TOTEM);
+    if (telefoneReserva && await excedeLimiteFuturos(tx, telefoneReserva, opcoes.limiteFuturos ?? 0)) {
+      // Mesma recusa do bloqueio: a resposta não diz que o telefone já tem horários marcados
+      throw new HttpError(403, MENSAGEM_RECUSA_NEUTRA, CODIGO_RECUSA_TOTEM);
     }
     // Uma leitura só da carteira, feita sempre: com um laço consulta-por-nome, uma cadeia longa de homônimos
     // ("... 2", "... 3", ...) seguraria a agenda do profissional, e o tempo de resposta diria se o nome já é cliente

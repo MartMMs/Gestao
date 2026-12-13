@@ -26,6 +26,7 @@ import {
   type SessaoReservaTotem,
   calcularCobranca,
   criarAgendamentoTotem,
+  CODIGO_RECUSA_TOTEM,
   duracaoProduto,
   escolherProfissionalESala,
   lerClienteTotem,
@@ -65,6 +66,7 @@ import { apenasDigitos, normalizarTelefone, semSufixoDoTotem } from '../../share
 import { ESCOPOS } from '../../shared/escopos';
 import { formularioPublico } from '../../shared/formularioAnamnese';
 import { listarCampos } from '../services/formularioService';
+import { MENSAGEM_TURNSTILE, recusarPorExcesso, verificarTurnstile } from '../services/antiTroteService';
 
 const TTL_RESULTADO_SEGUNDOS = 15 * 60;
 const TTL_CONFIRMACAO_SEGUNDOS = 120;
@@ -78,6 +80,10 @@ const JANELA_RESERVAS_SEGUNDOS = 10 * 60;
 // pouco para varrer telefones ou CPFs
 const MAX_IDENTIFICACOES_POR_IP = 10;
 const MAX_RESERVAS_POR_IP_DIA = ambiente.totemMaxReservasPorIpDia;
+const MAX_CONFIRMACOES_POR_TELEFONE = ambiente.totemMaxConfirmacoesPorTelefone;
+// Só vai para o front quando a verificação está ligada no servidor (as duas chaves definidas)
+const TURNSTILE_SITE_KEY = ambiente.turnstileSecretKey ? ambiente.turnstileSiteKey : '';
+if (ambiente.producao && !ambiente.turnstileSecretKey) console.warn('[TOTEM] TURNSTILE_SECRET_KEY vazia: o link público aceita reservas sem o desafio anti-robô.');
 // Uma reserva do totem não ocupa mais que isto (até 10 serviços somados travariam um profissional o dia todo)
 const DURACAO_MAXIMA_TOTEM_MIN = 4 * 60;
 const MENSAGEM_DURACAO_MAXIMA = `Pelo totem, cada reserva pode ter até ${DURACAO_MAXIMA_TOTEM_MIN / 60} horas. Escolha menos serviços ou fale com a recepção.`;
@@ -142,7 +148,7 @@ export function createAutoatendimentoRouter(eventos: Eventos) {
       const ip = ipDoCliente(req);
       const check = await redisService.rateLimit(`ratelimit:autoatendimento:${ip}`, MAX_REQUISICOES_POR_MINUTO, 60);
       if (!check.allowed) {
-        return res.status(429).json({ erro: 'Muitas tentativas em pouco tempo. Por favor, aguarde um minuto e tente novamente.' });
+        return recusarPorExcesso(res, 'Muitas tentativas em pouco tempo. Por favor, aguarde um minuto e tente novamente.', 60);
       }
       next();
     } catch (error) {
@@ -169,7 +175,7 @@ export function createAutoatendimentoRouter(eventos: Eventos) {
 
   router.get('/config', async (_req, res) => {
     try {
-      res.json(comDisponibilidadePagamento(await getAutoatendimentoConfig()));
+      res.json({ ...comDisponibilidadePagamento(await getAutoatendimentoConfig()), ...(TURNSTILE_SITE_KEY ? { turnstileSiteKey: TURNSTILE_SITE_KEY } : {}) });
     } catch (error) {
       responderErro(res, error, 'Falha ao buscar configurações de autoatendimento.');
     }
@@ -215,7 +221,7 @@ export function createAutoatendimentoRouter(eventos: Eventos) {
     try {
       const limite = await redisService.rateLimit(`ratelimit:identificar:${ipDoCliente(req)}`, MAX_IDENTIFICACOES_POR_IP, JANELA_RESERVAS_SEGUNDOS);
       if (!limite.allowed) {
-        return res.status(429).json({ erro: 'Muitas consultas seguidas neste dispositivo. Aguarde alguns minutos ou preencha seus dados.' });
+        return recusarPorExcesso(res, 'Muitas consultas seguidas neste dispositivo. Aguarde alguns minutos ou preencha seus dados.', JANELA_RESERVAS_SEGUNDOS);
       }
       if (!documentoValido(req.body?.documento)) return res.status(400).json({ erro: 'Informe um CPF ou telefone com DDD válido.' });
       res.json({ encontrado: Boolean(await clienteDoDocumento(prisma, req.body.documento)) });
@@ -391,7 +397,7 @@ export function createAutoatendimentoRouter(eventos: Eventos) {
       const ip = ipDoCliente(req);
       const reservasDoIp = await redisService.rateLimit(`ratelimit:reservas:${ip}`, MAX_RESERVAS_POR_IP, JANELA_RESERVAS_SEGUNDOS);
       if (!reservasDoIp.allowed) {
-        return res.status(429).json({ erro: 'Muitas reservas seguidas neste dispositivo. Aguarde alguns minutos ou peça ajuda na recepção.' });
+        return recusarPorExcesso(res, 'Muitas reservas seguidas neste dispositivo. Aguarde alguns minutos ou peça ajuda na recepção.', JANELA_RESERVAS_SEGUNDOS);
       }
 
       const config = await getAutoatendimentoConfig();
@@ -428,7 +434,7 @@ export function createAutoatendimentoRouter(eventos: Eventos) {
       const reservasDoDia = await redisService.rateLimit(`ratelimit:reservas-dia:${ip}`, MAX_RESERVAS_POR_IP_DIA, 24 * 3600);
       if (!reservasDoDia.allowed) {
         await liberarReserva(sessionToken, { lockKeys });
-        return res.status(429).json({ erro: 'Este dispositivo atingiu o limite de reservas das últimas 24 horas. Para marcar mais, fale com a recepção.' });
+        return recusarPorExcesso(res, 'Este dispositivo atingiu o limite de reservas das últimas 24 horas. Para marcar mais, fale com a recepção.', 24 * 3600);
       }
 
       // Sem gateway conectado, nada é cobrado online (ver pagamentoOnlineDisponivel)
@@ -534,6 +540,12 @@ export function createAutoatendimentoRouter(eventos: Eventos) {
       }
 
       const cliente = await aplicarFichaDoTotem(lerClienteTotem(req.body.cliente), req.body.cliente?.respostas);
+      // Antes do limite por telefone: um robô sem o desafio não gasta a cota do número de outra pessoa
+      if (!(await verificarTurnstile(req.body.turnstileToken, req.ip))) throw new HttpError(403, MENSAGEM_TURNSTILE, 'turnstile');
+      const porTelefone = await redisService.rateLimit(`ratelimit:confirmar-telefone:${identificadorDe(req.body.cliente)}`, MAX_CONFIRMACOES_POR_TELEFONE, JANELA_RESERVAS_SEGUNDOS);
+      if (!porTelefone.allowed) {
+        return recusarPorExcesso(res, 'Muitas tentativas de agendamento para este contato. Aguarde alguns minutos ou fale conosco pelo WhatsApp.', JANELA_RESERVAS_SEGUNDOS);
+      }
       const tipoPagamento = req.body.tipoPagamento === 'integral' ? 'integral' : 'sinal';
       const metodoPagamento = req.body.metodoPagamento === 'cartao' ? 'cartao' : 'pix';
 
@@ -557,10 +569,13 @@ export function createAutoatendimentoRouter(eventos: Eventos) {
         const cobranca = calcularCobranca(sessao, tipoPagamento);
         let agendamento;
         try {
-          agendamento = await criarAgendamentoTotem(sessao, cliente, { sessionToken, cobranca, metodoPagamento, acompanhantes });
+          const { limiteAgendamentosFuturos } = await getAutoatendimentoConfig();
+          agendamento = await criarAgendamentoTotem(sessao, cliente, { sessionToken, cobranca, metodoPagamento, acompanhantes, limiteFuturos: limiteAgendamentosFuturos });
         } catch (error) {
           // Reserva já virou agendamento (o resultado guardado no Redis se perdeu): não cria outro
           if ((error as { code?: string })?.code === 'P2002') throw new HttpError(409, 'Esta reserva já foi confirmada.');
+          // Bloqueio ou teto de reservas futuras: o horário segurado volta para a agenda
+          if (error instanceof HttpError && error.codigo === CODIGO_RECUSA_TOTEM) await liberarReserva(sessionToken, sessao);
           throw error;
         }
 

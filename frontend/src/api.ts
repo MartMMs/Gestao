@@ -996,6 +996,16 @@ export const useEditClient = (token: string | null) => {
   });
 };
 
+// Bloqueio silencioso do agendamento online (admin e supervisão)
+export const useBloqueioAutoatendimento = (token: string | null) => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, bloqueado }: { id: string; bloqueado: boolean }) =>
+      fetchApi(`/clientes/${id}/bloqueio-autoatendimento`, token, { method: 'PATCH', body: JSON.stringify({ bloqueado }) }) as Promise<Client>,
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['clients'] }),
+  });
+};
+
 export const useDeleteClient = (token: string | null) => {
   const queryClient = useQueryClient();
   return useMutation({

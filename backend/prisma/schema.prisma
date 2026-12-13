@@ -65,6 +65,10 @@ model Cliente {
   removidoEm   DateTime?
   // LGPD: cliente pediu para não receber lembretes no WhatsApp
   naoReceberWhatsapp Boolean @default(false)
+  // Totem recusa (com mensagem neutra) reservas com o telefone deste cadastro; só admin/supervisor liga e desliga
+  bloqueadoAutoatendimento Boolean  @default(false)
+  bloqueadoMotivo          String?
+  bloqueadoEm              DateTime?
   agendamentos Agendamento[] @relation("ClienteTitular")
   // Atendimentos em que veio como acompanhante (casal/grupo do totem)
   acompanhou   Agendamento[] @relation("AgendamentoAcompanhantes")
@@ -223,6 +227,8 @@ model ConfiguracaoAutoatendimento {
   tempoLockMinutos             Int      @default(10)
   permitirCancelamento         Boolean  @default(true)
   tempoMinimoCancelamentoHoras Int      @default(4)
+  // Agendamentos futuros ativos por telefone aceitos pelo totem (0 = sem limite); a equipe não passa por esta trava
+  limiteAgendamentosFuturos    Int      @default(2)
   instrucoesCheckin            String?  @default("Chegue com 10 minutos de antecedência para recepção e confirmação do seu atendimento.")
   mensagemBoasVindas           String?  @default("Bem-vindo ao nosso sistema de autoatendimento. Reserve seu horário com facilidade.")
   atualizadoEm                 DateTime @updatedAt

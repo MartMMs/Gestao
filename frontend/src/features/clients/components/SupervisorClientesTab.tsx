@@ -10,7 +10,7 @@ import { ConfirmDialog } from '../../../components/ConfirmDialog';
 import { formatCpf, formatPhone, formatarReais } from '../../../utils/formatters';
 import { getLocalTodayString } from '../../appointments/utils/appointmentCore';
 import { useAuth } from '../../../AuthContext';
-import { useClientAppointments, useClients, useCompanyConfig } from '../../../api';
+import { isApiError, useBloqueioAutoatendimento, useClientAppointments, useClients, useCompanyConfig } from '../../../api';
 import { LIMITE_HISTORICO_CLIENTE } from '@shared/agendaJanela';
 import { valorDoAtendimento } from '../../../utils/valorAtendimento';
 import { NovoClienteModal } from './NovoClienteModal';
@@ -54,6 +54,10 @@ export function SupervisorClientesTab({ appointments, services, onEditClient, on
   // A agenda carregada cobre só o último ano; o histórico aberto busca o período todo do cliente
   const { token, currentUser } = useAuth();
   const ehRecepcao = currentUser?.role === 'receptionist';
+  // Bloquear o agendamento online é decisão da gestão (a API também recusa os demais papéis)
+  const gestao = currentUser?.role === 'admin' || currentUser?.role === 'supervisor';
+  const [clienteBloqueio, setClienteBloqueio] = useState<Client | null>(null);
+  const bloqueio = useBloqueioAutoatendimento(token);
   const { data: fullClientAppointments, isLoading: loadingClientHistory, isError: clientHistoryError } = useClientAppointments(token, historyClient?.id ?? null);
   // A aba lê a própria lista: o aviso de atualização e o de erro são da mesma consulta que ela mostra.
   // A primeira carga fica com o carregador global do App (ele só monta as telas com os clientes prontos)
@@ -271,7 +275,7 @@ export function SupervisorClientesTab({ appointments, services, onEditClient, on
                 const preferenciasCliente = extrairListaTexto(parsedObs.anamData.preferencia, client.preferencias);
                 return (
                 <tr key={client.id} className="border-t border-outline-variant/10 hover:bg-surface/50">
-                  <td className="py-4 px-4 text-sm font-medium text-on-surface"><button type="button" onClick={() => setFichaClientId(client.id)} className="text-left hover:text-primary hover:underline">{client.nome}</button>{client.codigo ? <span className="ml-2 font-mono text-xs text-on-surface-variant">#{client.codigo}</span> : null}<AvisoCliente semFicha={client.temAnamnese === false} /></td>
+                  <td className="py-4 px-4 text-sm font-medium text-on-surface"><button type="button" onClick={() => setFichaClientId(client.id)} className="text-left hover:text-primary hover:underline">{client.nome}</button>{client.codigo ? <span className="ml-2 font-mono text-xs text-on-surface-variant">#{client.codigo}</span> : null}<AvisoCliente semFicha={client.temAnamnese === false} />{gestao && client.bloqueadoAutoatendimento && <span className="ml-2 inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider bg-surface-container text-on-surface-variant" title="Agendamento online bloqueado"><span className="material-symbols-outlined text-[11px]" aria-hidden="true">block</span>Online bloqueado</span>}</td>
                   <td className="py-4 px-4 text-sm text-on-surface-variant">{client.cpf ? formatCpf(client.cpf) : '-'}</td>
                   <td className="py-4 px-4 text-sm text-on-surface-variant">{client.telefone ? formatPhone(client.telefone) : '-'}</td>
                   <td className="py-4 px-4 text-xs hidden lg:table-cell">
@@ -317,6 +321,17 @@ export function SupervisorClientesTab({ appointments, services, onEditClient, on
                     >
                       <span className="material-symbols-outlined text-xl" aria-hidden="true">edit</span>
                     </button>
+                    {gestao && (
+                      <button
+                        type="button"
+                        onClick={() => setClienteBloqueio(client)}
+                        className="p-2 text-on-surface-variant hover:text-primary rounded-full"
+                        title={client.bloqueadoAutoatendimento ? 'Desbloquear agendamento online' : 'Bloquear agendamento online'}
+                        aria-label={client.bloqueadoAutoatendimento ? 'Desbloquear agendamento online' : 'Bloquear agendamento online'}
+                      >
+                        <span className="material-symbols-outlined text-xl" aria-hidden="true">{client.bloqueadoAutoatendimento ? 'lock_open' : 'block'}</span>
+                      </button>
+                    )}
                     {onDeleteClient && (
                       <button
                         onClick={() => setClientToDelete(client.id)}
@@ -464,6 +479,32 @@ export function SupervisorClientesTab({ appointments, services, onEditClient, on
 
       {abertoNovo && <NovoClienteModal onClose={() => setAbertoNovo(false)} setToastMessage={setToastMessage} />}
       {abertoImportar && <ImportarClientesModal onClose={() => setAbertoImportar(false)} setToastMessage={setToastMessage} />}
+
+      <ConfirmDialog
+        open={Boolean(clienteBloqueio)}
+        title={clienteBloqueio?.bloqueadoAutoatendimento ? 'Desbloquear agendamento online?' : 'Bloquear agendamento online?'}
+        description={clienteBloqueio?.bloqueadoAutoatendimento
+          ? `${clienteBloqueio?.nome ?? 'O cliente'} volta a conseguir marcar pelo link de autoatendimento.`
+          : `O link de autoatendimento passa a recusar reservas com o telefone de ${clienteBloqueio?.nome ?? 'este cliente'}, mesmo com outro nome, sem dizer o motivo. A equipe continua agendando normalmente.`}
+        confirmLabel={clienteBloqueio?.bloqueadoAutoatendimento ? 'Desbloquear' : 'Bloquear'}
+        confirmingLabel="Salvando..."
+        icon={clienteBloqueio?.bloqueadoAutoatendimento ? 'lock_open' : 'block'}
+        tone={clienteBloqueio?.bloqueadoAutoatendimento ? 'primary' : 'danger'}
+        isSubmitting={bloqueio.isPending}
+        onClose={() => { if (!bloqueio.isPending) setClienteBloqueio(null); }}
+        onConfirm={async () => {
+          const alvo = clienteBloqueio;
+          if (!alvo || bloqueio.isPending) return;
+          try {
+            await bloqueio.mutateAsync({ id: alvo.id, bloqueado: !alvo.bloqueadoAutoatendimento });
+            setToastMessage?.(alvo.bloqueadoAutoatendimento ? 'Agendamento online desbloqueado.' : 'Agendamento online bloqueado.');
+          } catch (error) {
+            setToastMessage?.(isApiError(error) || error instanceof Error ? error.message : 'Não foi possível alterar o bloqueio.');
+          } finally {
+            setClienteBloqueio(null);
+          }
+        }}
+      />
 
       <ConfirmDialog
         open={Boolean(clientToDelete)}

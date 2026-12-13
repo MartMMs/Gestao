@@ -274,6 +274,37 @@ export function createClientesRouter(notificar: Notificar) {
     }
   });
 
+  // Bloqueio silencioso do agendamento online (só admin e supervisão): o totem recusa o telefone deste cadastro com
+  // mensagem neutra. O motivo (opcional) fica só no cadastro, fora da auditoria
+  router.patch('/clientes/:id/bloqueio-autoatendimento', verificarSupervisorToken, async (req, res) => {
+    try {
+      const bloquear = req.body?.bloqueado;
+      if (typeof bloquear !== 'boolean') throw new HttpError(400, 'Informe se o cliente fica bloqueado (bloqueado: true ou false).');
+      const motivo = typeof req.body?.motivo === 'string' ? req.body.motivo.trim().slice(0, 200) || null : null;
+      const atualizado = await transacaoComTravas(async (tx) => {
+        await travarChave(tx, `cliente:${req.params.id}`);
+        const atual = await tx.cliente.findFirst({ where: { id: req.params.id, removidoEm: null }, select: { id: true, codigo: true, bloqueadoAutoatendimento: true } });
+        if (!atual) throw new HttpError(404, 'Cliente não encontrado.');
+        const gravado = await tx.cliente.update({
+          where: { id: atual.id },
+          data: { bloqueadoAutoatendimento: bloquear, bloqueadoMotivo: bloquear ? motivo : null, bloqueadoEm: bloquear ? new Date() : null },
+        });
+        await registrarAuditoria(req, {
+          acao: bloquear ? 'cliente.bloqueio_online' : 'cliente.desbloqueio_online',
+          alvo: `Cliente #${atual.codigo}`,
+          antes: { bloqueadoAutoatendimento: atual.bloqueadoAutoatendimento },
+          depois: { bloqueadoAutoatendimento: bloquear },
+          tx,
+        });
+        return gravado;
+      });
+      notificar();
+      res.json(atualizado);
+    } catch (error) {
+      responderErro(res, error, 'Erro ao alterar o bloqueio do agendamento online');
+    }
+  });
+
   // Exclui o cliente (apenas supervisores). Atendimentos marcados impedem a exclusão. Com histórico, os dados
   // pessoais e de saúde são apagados e os atendimentos ficam (financeiro e comissões); sem histórico, apaga tudo.
   router.delete('/clientes/:id', verificarSupervisorToken, async (req, res) => {

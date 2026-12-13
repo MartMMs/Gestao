@@ -20,6 +20,7 @@ export function AutoatendimentoAdminTab() {
     tempoLockMinutos: 10,
     permitirCancelamento: true,
     tempoMinimoCancelamentoHoras: 4,
+    limiteAgendamentosFuturos: 2,
     instrucoesCheckin: 'Chegue com 15 minutos de antecedência e apresente-se na recepção.',
     mensagemBoasVindas: 'Bem-vindo! Reserve seu horário.',
   });
@@ -326,6 +327,25 @@ export function AutoatendimentoAdminTab() {
             </select>
             <p className="text-[11px] text-on-surface-variant">
               Tempo que o horário e o espaço ficam reservados para o cliente concluir o agendamento.
+            </p>
+          </div>
+
+          {/* Anti-trote: teto de agendamentos futuros por telefone (a equipe agenda sem esta trava) */}
+          <div className="space-y-2 pt-2 border-t border-outline-variant/15">
+            <label htmlFor="limite-futuros" className="block text-xs font-bold text-on-surface-variant uppercase tracking-wider">
+              Agendamentos futuros por telefone (link público)
+            </label>
+            <input
+              id="limite-futuros"
+              type="number"
+              min={0}
+              max={50}
+              value={config.limiteAgendamentosFuturos ?? 2}
+              onChange={(e) => setConfig({ ...config, limiteAgendamentosFuturos: Math.max(0, Math.min(50, Math.trunc(Number(e.target.value) || 0))) })}
+              className="w-full bg-surface-container-low border border-outline-variant/30 rounded-xl p-3 text-xs font-semibold text-on-surface focus:ring-1 focus:ring-primary"
+            />
+            <p className="text-[11px] text-on-surface-variant">
+              Quantos horários marcados (ainda por vir) o mesmo telefone pode ter pelo autoatendimento. 0 = sem limite. A recepção não tem esta trava.
             </p>
           </div>
         </div>

@@ -163,6 +163,8 @@ export interface Client {
   observacao?: string;
   // LGPD: pediu para não receber lembretes no WhatsApp
   naoReceberWhatsapp?: boolean;
+  /** Só para admin/supervisão: totem recusa (sem dizer o motivo) reservas com o telefone deste cadastro */
+  bloqueadoAutoatendimento?: boolean;
   alergias?: string[];
   preferencias?: string[];
 }
@@ -232,6 +234,10 @@ export interface AutoatendimentoConfig {
   atualizadoEm?: string;
   /** Há gateway de pagamento conectado no servidor. Sem ele, exigirPagamento fica guardado mas não cobra online. */
   pagamentoOnlineDisponivel?: boolean;
+  /** Agendamentos futuros ativos por telefone aceitos pelo totem (0 = sem limite) */
+  limiteAgendamentosFuturos?: number;
+  /** Presente quando o servidor exige o Cloudflare Turnstile na confirmação */
+  turnstileSiteKey?: string;
 }
 
 export interface AutoatendimentoReservaSession {

@@ -14,6 +14,10 @@ export default async function globalSetup() {
     const { token } = await login.json();
     const resposta = await contexto.put(`${apiBase()}/empresa/config`, { headers: { Authorization: `Bearer ${token}` }, data: { exigirAnamnese: false, exigenciaHabilidades: 'sempre' } });
     if (!resposta.ok()) throw new Error(`globalSetup: não desligou exigirAnamnese (${resposta.status()}): ${await resposta.text()}`);
+    // Teto de agendamentos futuros por telefone do totem desligado: vários specs reusam o mesmo telefone. O spec
+    // blindagem-totem.global liga e desliga de novo
+    const totem = await contexto.put(`${apiBase()}/autoatendimento/config`, { headers: { Authorization: `Bearer ${token}` }, data: { limiteAgendamentosFuturos: 0 } });
+    if (!totem.ok()) throw new Error(`globalSetup: não desligou o teto do totem (${totem.status()}): ${await totem.text()}`);
   } finally {
     await contexto.dispose();
   }

@@ -5,6 +5,7 @@ import { confirmarPagamentoAutoatendimento, type DadosClienteTotem } from '../se
 import { formatarReais } from '../../../utils/formatters';
 import { mensagemDeErro } from '../utils/erros';
 import { MENSAGEM_PERGUNTAS_MUDARAM } from '@shared/formularioAnamnese';
+import { TurnstileWidget } from './TurnstileWidget';
 
 interface StepCheckoutProps {
   reservation: AutoatendimentoReservaSession;
@@ -12,6 +13,8 @@ interface StepCheckoutProps {
   onPaymentSuccess: (voucher: Voucher) => void;
   onExpired: () => void;
   onBack: () => void;
+  /** Cloudflare Turnstile ligado no servidor: a confirmação leva o token do desafio */
+  turnstileSiteKey?: string;
 }
 
 export function StepCheckout({
@@ -20,7 +23,11 @@ export function StepCheckout({
   onPaymentSuccess,
   onExpired,
   onBack,
+  turnstileSiteKey,
 }: StepCheckoutProps) {
+  const [turnstileToken, setTurnstileToken] = useState<string | null>(null);
+  // Cada token vale um envio: depois de uma recusa o widget é montado de novo e pede outro desafio
+  const [tentativaDesafio, setTentativaDesafio] = useState(0);
   // Cronômetro regressivo sincronizado com a trava da reserva no servidor
   const totalSeconds = Math.max(60, (reservation.tempoLockMinutos || 10) * 60);
   const [remainingSeconds, setRemainingSeconds] = useState<number>(() =>
@@ -31,6 +38,9 @@ export function StepCheckout({
   const [copiedPix, setCopiedPix] = useState(false);
   const [isProcessing, setIsProcessing] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const desafio = turnstileSiteKey ? (
+    <TurnstileWidget key={tentativaDesafio} siteKey={turnstileSiteKey} onToken={(t) => { setTurnstileToken(t); if (t) setError(null); }} onErro={setError} />
+  ) : null;
 
   // Cartão: só aparece quando o gateway aceita cartão (cartaoOnlineDisponivel)
   const [cardNumber, setCardNumber] = useState('');
@@ -98,6 +108,10 @@ export function StepCheckout({
       setError('Confira os dados do cartão: número, validade (MM/AA), CVV e nome impresso.');
       return;
     }
+    if (turnstileSiteKey && !turnstileToken) {
+      setError('Conclua a verificação anti-robô acima para confirmar.');
+      return;
+    }
     setIsProcessing(true);
     setError(null);
 
@@ -108,12 +122,14 @@ export function StepCheckout({
         cliente: clientData,
         metodoPagamento: isSemPagamento ? 'presencial_no_local' : metodoPagamento,
         tipoPagamento: isSemPagamento ? 'local' : tipoPagamento,
+        ...(turnstileToken ? { turnstileToken } : {}),
       });
 
       onPaymentSuccess(res.voucher);
     } catch (err: unknown) {
       setError(mensagemDeErro(err, 'Falha ao processar agendamento.'));
       setIsProcessing(false);
+      if (turnstileSiteKey) { setTurnstileToken(null); setTentativaDesafio((n) => n + 1); }
     }
   };
 
@@ -180,6 +196,7 @@ export function StepCheckout({
             </div>
           </div>
 
+          {desafio}
           {error && (
             <div className="p-4 rounded-xl bg-error/10 border border-error/30 text-error text-xs flex flex-wrap items-center gap-2">
               <span className="material-symbols-outlined text-[18px]">error</span>
@@ -244,6 +261,7 @@ export function StepCheckout({
             </p>
           </div>
 
+          {desafio}
           {error && (
             <div className="p-4 rounded-xl bg-error/10 border border-error/30 text-error text-xs flex flex-wrap items-center gap-2">
               <span className="material-symbols-outlined text-[18px]">error</span>

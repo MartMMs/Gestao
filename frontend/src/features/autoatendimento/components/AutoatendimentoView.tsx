@@ -472,6 +472,7 @@ export function AutoatendimentoView({ onExitToPortal }: AutoatendimentoViewProps
                   onPaymentSuccess={handlePaymentSuccess}
                   onExpired={handleReservationExpired}
                   onBack={handleStepBackFromCheckout}
+                  turnstileSiteKey={config?.turnstileSiteKey}
                 />
               </motion.div>
             )}

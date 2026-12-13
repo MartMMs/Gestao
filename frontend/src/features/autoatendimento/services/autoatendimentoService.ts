@@ -181,6 +181,7 @@ export async function confirmarPagamentoAutoatendimento(params: {
   cliente: DadosClienteTotem;
   metodoPagamento: 'pix' | 'cartao' | 'presencial_no_local';
   tipoPagamento: 'sinal' | 'integral' | 'local';
+  turnstileToken?: string;
 }): Promise<{ sucesso: boolean; agendamentoId: string; voucher: Voucher }> {
   const res = await fetchTotem(`${getBaseUrl()}/confirmar-pagamento`, {
     method: 'POST',
