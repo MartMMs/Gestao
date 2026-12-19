@@ -1,4 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
+import { RODAPE_SAIR } from '../../shared/mensagemLembrete';
 import { criarWhatsappHttp, criarWhatsappLog, enviarLembretes, filtroLembretes, montarLembrete, type AgendamentoParaLembrete, type WhatsappProvider } from './whatsapp';
 
 const AGORA = new Date('2026-12-10T12:00:00Z');
@@ -29,20 +30,21 @@ describe('WhatsApp', () => {
   });
 
   it('lembrete: primeiro nome, data e hora de Brasília, sem nome de serviço', () => {
-    expect(montarLembrete({ nome: 'Spa Teste' }, ag('a'))).toBe('*Spa Teste*\nOlá, Maria! Lembrete do seu horário em 11/12/2026 às 10:30. Se não puder vir, avise a recepção.');
+    expect(montarLembrete({ nome: 'Spa Teste' }, ag('a'))).toBe('*Spa Teste*\nOlá, Maria! Lembrete do seu horário em 11/12/2026 às 10:30. Se não puder vir, avise a recepção.' + RODAPE_SAIR);
   });
 
   it('lembrete com mensagem da casa: sorteia uma e troca as chaves', () => {
     const empresa = { nome: 'Spa Teste', endereco: 'Rua A, 1', mensagens: ['A {nome}', 'Oi {nome}, {dia da semana} {horario}, reserva {numero da reserva} em {endereco}'] };
-    expect(montarLembrete(empresa, ag('abc123'), 0)).toBe('A Maria');
-    expect(montarLembrete(empresa, ag('abc123'), 0.99)).toBe('Oi Maria, sexta-feira 10:30, reserva AG-ABC123 em Rua A, 1');
+    expect(montarLembrete(empresa, ag('abc123'), 0)).toBe('A Maria' + RODAPE_SAIR);
+    expect(montarLembrete(empresa, ag('abc123'), 0.99)).toBe('Oi Maria, sexta-feira 10:30, reserva AG-ABC123 em Rua A, 1' + RODAPE_SAIR);
   });
 
   it('lembrete com confirmação: acrescenta a pergunta 1/2 no fim', () => {
     const texto = montarLembrete({ nome: 'Spa', mensagens: ['Oi {nome}'], pedeConfirmacao: true }, ag('a'), 0);
     expect(texto.startsWith('Oi Maria\n\n*Confirmação de Agendamento*')).toBe(true);
     expect(texto).toContain('*2* (Não poderei ir)');
-    expect(montarLembrete({ nome: 'Spa', mensagens: ['Oi {nome}'] }, ag('a'), 0)).toBe('Oi Maria');
+    expect(texto.endsWith(RODAPE_SAIR)).toBe(true);
+    expect(montarLembrete({ nome: 'Spa', mensagens: ['Oi {nome}'] }, ag('a'), 0)).toBe('Oi Maria' + RODAPE_SAIR);
   });
 
   it('job: janela de 2h a 24h, pula sem telefone e já enviados, segue depois de uma falha', async () => {

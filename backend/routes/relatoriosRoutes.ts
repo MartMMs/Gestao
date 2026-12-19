@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { prisma } from '../db';
-import { usuarioEhAdmin, verificarSupervisorToken } from '../auth';
+import { nomeDoSuporte, verificarSupervisorToken } from '../auth';
 import { HttpError, responderErro } from '../lib/http';
 import { getEmpresaConfig } from '../services/configService';
 import { centavos as arredondar, valoresGravados } from '../lib/valores';
@@ -189,15 +189,14 @@ export function createRelatoriosRouter() {
     }
   });
 
-  // Histórico de alterações sensíveis (só administrador): últimas 200, com o nome de quem alterou
-  router.get('/auditoria', verificarSupervisorToken, async (req, res) => {
+  // Histórico de alterações sensíveis (só a supervisão): últimas 200, com o nome de quem alterou
+  router.get('/auditoria', verificarSupervisorToken, async (_req, res) => {
     try {
-      if (!usuarioEhAdmin(req)) return res.status(403).json({ erro: 'Apenas o administrador vê o histórico de alterações.' });
       const registros = await prisma.registroAuditoria.findMany({ orderBy: { criadoEm: 'desc' }, take: 200 });
       const ids = [...new Set(registros.map((r) => r.usuarioId).filter((id): id is string => Boolean(id)))];
       const nomes = new Map((await prisma.colaborador.findMany({ where: { id: { in: ids } }, select: { id: true, nome: true } }))
         .map((c) => [c.id, c.nome]));
-      res.json(registros.map((r) => ({ ...r, usuarioNome: r.usuarioId ? nomes.get(r.usuarioId) ?? 'Usuário removido' : 'Sistema' })));
+      res.json(registros.map((r) => ({ ...r, usuarioNome: r.usuarioId ? nomes.get(r.usuarioId) ?? 'Usuário removido' : r.acao.startsWith('plataforma.') || (r.depois as { suporte?: unknown } | null)?.suporte ? 'Suporte da plataforma' : 'Sistema' })));
     } catch (error) {
       responderErro(res, error, 'Erro ao buscar o histórico de alterações');
     }
@@ -239,7 +238,7 @@ export function createRelatoriosRouter() {
           criadoEm: a.criadoEm,
           ip: a.ip,
           registros: a.registros,
-          colaboradorNome: nomeColaborador.get(a.colaboradorId) ?? 'Usuário removido',
+          colaboradorNome: nomeColaborador.get(a.colaboradorId) ?? nomeDoSuporte(a.colaboradorId) ?? 'Usuário removido',
           clienteNome: nomeDoCliente.get(a.clienteId) ?? 'Cliente excluído',
         })),
       });

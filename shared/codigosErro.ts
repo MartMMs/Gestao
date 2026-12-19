@@ -13,3 +13,9 @@ export const CODIGO_CONFIG_DESATUALIZADA = 'CONFIG_DESATUALIZADA';
 
 // Modo Solo pedido com mais de um profissional ativo (a resposta diz quantos e o que fazer)
 export const CODIGO_MODO_SOLO_EQUIPE = 'MODO_SOLO_EQUIPE';
+
+// Multiempresa / planos
+export const CODIGO_EMPRESA_SUSPENSA = 'EMPRESA_SUSPENSA';
+export const CODIGO_MODULO_INATIVO = 'MODULO_INATIVO';
+export const CODIGO_LIMITE_PROFISSIONAIS = 'LIMITE_PROFISSIONAIS_ATINGIDO';
+export const CODIGO_PROPRIETARIO_PROTEGIDO = 'PROPRIETARIO_PROTEGIDO';

@@ -1,5 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
-import { criarContadorDiario, esperaAteProximo, jidDoTelefone } from './whatsappQr';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { adotarSessaoDaRaiz, criarContadorDiario, esperaAteProximo, jidDoTelefone } from './whatsappQr';
 
 describe('WhatsApp por QR code', () => {
   it('contador: respeita o limite e zera na virada do dia em Brasília', () => {
@@ -83,5 +86,21 @@ describe('mensagens recebidas e reconexão', () => {
   it('reconexão espera cada vez mais e desiste depois de 6 tentativas', () => {
     expect([0, 1, 2, 5].map(esperaReconexao)).toEqual([5000, 10_000, 20_000, 120_000]);
     expect(esperaReconexao(6)).toBeNull();
+  });
+});
+
+describe('sessão de WHATSAPP_QR_PASTA de antes da multiempresa', () => {
+  it('passa os arquivos da raiz para a empresa padrão sem tocar nas pastas das outras, e só uma vez', async () => {
+    const base = await mkdtemp(path.join(tmpdir(), 'wa-'));
+    await writeFile(path.join(base, 'creds.json'), 'antiga');
+    await mkdir(path.join(base, 'empresa-b'));
+    await writeFile(path.join(base, 'empresa-b', 'creds.json'), 'b');
+    await adotarSessaoDaRaiz(base, 'padrao');
+    expect(await readFile(path.join(base, 'padrao', 'creds.json'), 'utf8')).toBe('antiga');
+    expect(await readFile(path.join(base, 'empresa-b', 'creds.json'), 'utf8')).toBe('b');
+    await writeFile(path.join(base, 'creds.json'), 'outra');
+    await adotarSessaoDaRaiz(base, 'padrao');
+    expect(await readFile(path.join(base, 'padrao', 'creds.json'), 'utf8')).toBe('antiga');
+    await rm(base, { recursive: true });
   });
 });

@@ -188,7 +188,7 @@ export const EmployeeScheduleColumn = React.memo(({ emp, appointments: empAppoin
       onDrop={(event) => {
         void handleDropOnColumn(event);
       }}
-      className={`flex-1 min-w-[220px] border-r border-outline-variant/10 relative transition-colors overflow-hidden ${isUnavailable ? 'cursor-not-allowed bg-surface-variant/20 bg-[repeating-linear-gradient(-45deg,transparent,transparent_5px,rgba(0,0,0,0.03)_5px,rgba(0,0,0,0.03)_10px)] dark:bg-[repeating-linear-gradient(-45deg,transparent,transparent_5px,rgba(255,255,255,0.02)_5px,rgba(255,255,255,0.02)_10px)]' : 'cursor-pointer hover:bg-primary/5'}`}
+      className={`flex-1 min-w-[220px] border-r border-outline-variant/10 relative transition-colors overflow-hidden ${isUnavailable ? 'cursor-not-allowed bg-surface-variant/20 bg-[repeating-linear-gradient(-45deg,transparent,transparent_5px,rgba(0,0,0,0.03)_5px,rgba(0,0,0,0.03)_10px)] dark:bg-[repeating-linear-gradient(-45deg,transparent,transparent_5px,rgba(255,255,255,0.02)_5px,rgba(255,255,255,0.02)_10px)]' : 'cursor-pointer hover:bg-on-surface/[0.03]'}`}
       style={{ height: (endHour - startHour + 1) * hourHeight }}
     >
       {isUnavailable && (
@@ -352,7 +352,8 @@ export const EmployeeScheduleColumn = React.memo(({ emp, appointments: empAppoin
                   Cliente não pode comparecer
                 </span>
               )}
-              {app.aguardandoCheckin && app.status === 'scheduled' && (
+              {/* Card alto já mostra "Totem · aguardando chegada" no rodapé; repetir aqui empurrava o nome para baixo do selo */}
+              {app.aguardandoCheckin && app.status === 'scheduled' && height <= 50 && (
                 <span className="inline-block mt-0.5 rounded-full bg-amber-500/15 px-1.5 text-[10px] font-bold uppercase tracking-wide text-amber-700" title="Reserva do totem: abra o agendamento e confirme a chegada do cliente para liberar a ficha">
                   Totem · confirmar chegada
                 </span>

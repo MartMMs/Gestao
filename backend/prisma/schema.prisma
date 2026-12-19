@@ -81,6 +81,8 @@ model Cliente {
   removidoEm   DateTime?
   // LGPD: cliente pediu para não receber lembretes no WhatsApp
   naoReceberWhatsapp Boolean @default(false)
+  // Só dia/mês importam (mensagem de aniversário no WhatsApp); o ano pode ser fictício quando o cliente não informa
+  dataNascimento DateTime? @db.Date
   // Totem recusa (com mensagem neutra) reservas com o telefone deste cadastro; só admin/supervisor liga e desliga
   bloqueadoAutoatendimento Boolean  @default(false)
   bloqueadoMotivo          String?
@@ -335,8 +337,17 @@ model ConfiguracaoEmpresa {
   mensagensLembrete     String[] @default([])
   // Lembrete pergunta "1 = Sim, confirmo / 2 = Não poderei ir" (respostas lidas pelo WhatsApp por QR code)
   lembretePedeConfirmacao Boolean @default(false)
+  // Mensagem de parabéns no dia do aniversário do cliente (desligada até a empresa ligar)
+  aniversarioWhatsapp Boolean @default(false)
   // Versão do formulário de anamnese (CampoFormulario). 0 = ainda não inicializado: o primeiro uso cria os campos do segmento
   formularioVersao     Int      @default(0)
+  // Tela de login da empresa (/login/<slug>): 'padrao_kore' | 'preset' | 'imagem_custom' | 'sem_imagem'.
+  // loginCapaUrl = id do preset ou caminho da imagem enviada (/api/uploads/...); título vazio = nome da empresa
+  loginCapaModo        String   @default("padrao_kore")
+  loginCapaUrl         String?
+  loginTitulo          String?
+  loginSubtitulo       String?
+  logoUrl              String?
   atualizadoEm         DateTime @updatedAt
 }
 // Trilha de auditoria: cada abertura do histórico (com dados de saúde) de um cliente.
@@ -421,6 +432,9 @@ model FichaPreenchida {
   alertas           String[] @default([])
   preenchidoPorId   String?
   preenchidoEm      DateTime @default(now())
+  // LGPD art. 11: quando e em qual versão do texto o cliente autorizou o uso dos dados de saúde (totem/link público)
+  consentimentoAceitoEm DateTime?
+  consentimentoVersao   String?
 
   cliente Cliente @relation(fields: [clienteId], references: [id], onDelete: Cascade)
 
@@ -440,6 +454,11 @@ model Empresa {
   status    String    @default("ativa")
   trialAte  DateTime?
   criadaEm  DateTime  @default(now())
+  // Aceite dos Termos de Uso e da Política de Privacidade pelo proprietário (auto-trial ou 1º acesso)
+  termosAceitosEm DateTime?
+  termosVersao    String?
+  // WhatsApp de quem criou a conta pelo auto-trial (contato rápido no /master)
+  contatoWhatsapp String?
 
   // Plano e preço (centavos, nada de float). limiteProfissionais 0 = ilimitado
   planoCodigo                        String  @default("scale")

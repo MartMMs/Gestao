@@ -5,7 +5,7 @@ Sistema de gestão de spa/clínica (agenda, bloqueios, equipe, escala, clientes,
 ## Estrutura
 
 - `backend/` — Express + Prisma (PostgreSQL) + Socket.IO + Redis opcional. Entrada `server.ts`, rotas em `routes.ts` + `routes/*Routes.ts`, regras em `services/`, utilitários em `lib/` (`transacao.ts` = `transacaoComTravas`, `http.ts` = `HttpError`, `auditoria.ts`, `cookies.ts`). Schema em `backend/prisma/schema.prisma`.
-- `frontend/` — React + Vite + TanStack Query. Organizado por domínio em `src/features/<dominio>/{components,hooks,services,utils}` (ver `frontend/src/features/README.md`); telas por papel em `src/components/` (`AdminView`, `SupervisorView`, `CollaboratorView`, `TVPanelView`). Cliente HTTP em `src/api.ts`, sessão em `AuthContext.tsx`, hosts (totem/TV em subdomínio próprio) em `src/config/hosts.ts`.
+- `frontend/` — React + Vite + TanStack Query. Organizado por domínio em `src/features/<dominio>/{components,hooks,services,utils}` (ver `frontend/src/features/README.md`); telas por papel em `src/components/` (`SupervisorView`, `CollaboratorView`, `TVPanelView`). Cliente HTTP em `src/api.ts`, sessão em `AuthContext.tsx`, hosts (totem/TV em subdomínio próprio) em `src/config/hosts.ts`.
 - `shared/` — regras usadas pelos dois lados (agenda, escala, feriados, validadores CPF/telefone, `redact.ts` para mascarar logs). Importar via `@shared/...`; não duplicar essas regras.
 - `e2e/` — Playwright. Projeto `chromium` + `configuracao-global` (`*.global.spec.ts`, roda em série depois).
 - `scripts/` — `dev-all.mjs`, regressão, smoke LGPD, stress de agendamento.

@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from 'react';
+import { Carregando } from './Carregando';
 import { obrigatoriaPendente, paraPublico, temRespostas, type ValorResposta } from '@shared/formularioAnamnese';
 import { useAuth } from '../AuthContext';
 import { useFormularioEquipe, useFormularioRecepcao, useSalvarFichaRecepcao } from '../api';
@@ -73,7 +74,7 @@ export function FichaNovaModal({ nome, onClose, clienteId, onSalvo, valoresInici
       infoBanner={<p className="text-xs">Nova ficha de {nome || 'cliente'}.{recepcao && ' Por privacidade (LGPD), fichas anteriores e alertas clínicos não são exibidos para a recepção.'}</p>}
       alertBanner={erro ? <p role="alert">{erro}</p> : undefined}
     >
-      {isLoading ? <p className="text-sm text-on-surface-variant">Carregando perguntas...</p>
+      {isLoading ? <Carregando rotulo="Carregando perguntas" />
         : error ? <p role="alert" className="text-sm text-error">{(error as Error).message}</p>
         : todos.length === 0 ? <p className="text-sm text-on-surface-variant">{recepcao ? 'Não há perguntas da ficha para a recepção. Peça à supervisão para incluir perguntas "Totem" ou "Ambos".' : 'A empresa ainda não configurou perguntas na ficha.'}</p>
         : (

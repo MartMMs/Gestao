@@ -22,7 +22,7 @@ export async function loginPelaTela(page: Page, email: string, senha = E2E_PASSW
   await page.getByRole('textbox', { name: /Senha/i }).fill(senha);
   await page.getByRole('button', { name: /Entrar/i }).click();
   // Em modo de segurança o login resolve uma prova de trabalho antes de entrar: espera o botão terminar
-  await expect(page.getByRole('button', { name: /Acessando|Confirmando/i })).toHaveCount(0, { timeout: 90_000 });
+  await expect(page.getByRole('button', { name: /Acessando|Entrando|Confirmando/i })).toHaveCount(0, { timeout: 90_000 });
   await expect(page.getByText('Carregando dados do sistema...')).toBeHidden({ timeout: 90_000 });
 }
 
@@ -173,4 +173,19 @@ export async function apagarColaboradorDeTeste(request: APIRequestContext, email
   const equipe = (await (await request.get(`${apiBase()}/colaboradores`, { headers })).json()) as Array<{ id: string; email: string }>;
   const alvo = equipe.find((c) => c.email === email);
   if (alvo) expect((await request.delete(`${apiBase()}/colaboradores/${alvo.id}`, { headers })).ok(), `limpeza de ${email}`).toBeTruthy();
+}
+
+// Modo Solo só muda pelo /master (a API da empresa responde 403). Entra como Super Admin (MASTER_EMAIL/MASTER_SENHA)
+// e liga/desliga na empresa do slug. Sem MASTER_SENHA devolve null (o chamador decide pular)
+export async function modoSoloPeloMaster(request: APIRequestContext, ligar: boolean, slug = 'padrao'): Promise<APIResponse | null> {
+  const email = process.env.MASTER_EMAIL ?? 'master@kore.test';
+  const senha = process.env.MASTER_SENHA ?? '';
+  if (!senha) return null;
+  const login = await request.post(`${apiBase()}/master/login`, { data: { email, senha } });
+  if (!login.ok()) throw new Error(`login do /master falhou (${login.status()}): ${await login.text()}`);
+  const cookie = (login.headers()['set-cookie'] ?? '').split(';')[0];
+  const empresas = await (await request.get(`${apiBase()}/master/empresas`, { headers: { Cookie: cookie } })).json() as { id: string; slug: string }[];
+  const empresa = empresas.find((e) => e.slug === slug);
+  if (!empresa) throw new Error(`empresa ${slug} não encontrada no /master`);
+  return request.patch(`${apiBase()}/master/empresas/${empresa.id}`, { data: { modoSolo: ligar }, headers: { Cookie: cookie, 'X-Requested-With': 'XMLHttpRequest' } });
 }

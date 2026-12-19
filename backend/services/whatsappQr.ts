@@ -1,9 +1,10 @@
 // WhatsApp por QR code (WhatsApp Web, via Baileys), só para os lembretes de 24h. Não é a API oficial: o número pode
 // ser bloqueado se mandar muito. Por isso: no máximo LIMITE_POR_DIA mensagens, uma pausa aleatória entre elas, só
 // para quem tem WhatsApp, e nada de responder ou ficar "online". Trocar pela API oficial = outro WhatsappProvider.
-// shortcut: sessão em arquivo no servidor e uma instância só; com várias instâncias da API, só uma deve conectar.
+// shortcut: sessões em arquivo no servidor e uma instância só; com várias instâncias da API, só uma deve conectar.
 
-import { rm } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { mkdir, readdir, rename, rm } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createHash } from 'node:crypto';
@@ -15,12 +16,15 @@ import type { WhatsappProvider } from './whatsapp';
 import { redisService } from './redisService';
 import { mascararTelefone } from '../lib/privacidade';
 import { telefoneDoWhatsapp } from '../../shared/mensagemLembrete';
+import { empresaAtual, naEmpresa } from '../lib/contexto';
+import { EMPRESA_PADRAO_ID } from '../lib/tenant';
 
 export const LIMITE_POR_DIA = 40;
 const PAUSA_MIN_MS = 30_000;
 const PAUSA_MAX_MS = 90_000;
-const PASTA_SESSAO = process.env.WHATSAPP_QR_PASTA
-  || path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '.whatsapp-sessao');
+const RAIZ_BACKEND = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
+const PASTA_BASE = process.env.WHATSAPP_QR_PASTA || path.join(RAIZ_BACKEND, 'storage', 'whatsapp');
+const PASTA_LEGADA = path.join(RAIZ_BACKEND, '.whatsapp-sessao');
 
 export type StatusWhatsappQr = 'desconectado' | 'iniciando' | 'aguardando_qr' | 'conectado';
 
@@ -123,53 +127,88 @@ const silencioso = {
   trace: () => {}, debug: () => {}, info: () => {}, warn: () => {}, error: () => {},
 };
 
-// shortcut: estado da conexão em variáveis do módulo (uma conexão por processo); se precisar de vários números ou
-// de testar a conexão inteira, transformar em uma fábrica criarWhatsappQr({ pasta, dormir, criarSocket })
-let sock: WASocket | null = null;
-let status: StatusWhatsappQr = 'desconectado';
-let qrImagem: string | null = null;
-let numero: string | null = null;
-let ultimoEnvio: number | null = null;
-let tentativasReconexao = 0;
+// Uma sessão por empresa (cada uma conecta o próprio número), arquivos em storage/whatsapp/<empresaId>.
+type Sessao = {
+  sock: WASocket | null; status: StatusWhatsappQr; qrImagem: string | null; numero: string | null;
+  ultimoEnvio: number | null; tentativasReconexao: number; conectando: number | null; // geração que está conectando
+  // Cada desconexão pedida aumenta: reconexão agendada ou conexão em andamento de antes dela é abandonada
+  geracao: number; contador: ReturnType<typeof criarContadorDiario>;
+};
+const sessoes = new Map<string, Sessao>();
+const sessao = (empresaId: string) => {
+  let atual = sessoes.get(empresaId);
+  if (!atual) {
+    atual = { sock: null, status: 'desconectado', qrImagem: null, numero: null, ultimoEnvio: null, tentativasReconexao: 0, conectando: null, geracao: 0, contador: criarContadorDiario(LIMITE_POR_DIA) };
+    sessoes.set(empresaId, atual);
+  }
+  return atual;
+};
+// A empresa padrão continua usando a pasta antiga se ela já tinha um número conectado (não pede QR de novo)
+const pastaSessao = (empresaId: string) => (empresaId === EMPRESA_PADRAO_ID && existsSync(PASTA_LEGADA) && !process.env.WHATSAPP_QR_PASTA
+  ? PASTA_LEGADA : path.join(PASTA_BASE, empresaId));
+/** WHATSAPP_QR_PASTA de antes da multiempresa tinha os arquivos soltos na raiz: passam para a subpasta da empresa padrão */
+export const adotarSessaoDaRaiz = async (base: string, empresaId: string) => {
+  const destino = path.join(base, empresaId);
+  if (!existsSync(path.join(base, 'creds.json')) || existsSync(path.join(destino, 'creds.json'))) return;
+  await mkdir(destino, { recursive: true });
+  // Só arquivos: as pastas são das outras empresas
+  const arquivos = (await readdir(base, { withFileTypes: true })).filter((i) => i.isFile()).map((i) => i.name);
+  // creds.json por último: se cair no meio, a próxima subida continua de onde parou
+  for (const nome of [...arquivos.filter((n) => n !== 'creds.json'), 'creds.json']) await rename(path.join(base, nome), path.join(destino, nome));
+};
+const empresaDoContexto = () => {
+  const id = empresaAtual();
+  if (!id) throw new Error('WhatsApp sem empresa definida.');
+  return id;
+};
 type RecebeMensagem = (jid: string, texto: string, responder: (texto: string) => Promise<void>) => Promise<void>;
 let aoReceber: RecebeMensagem | null = null;
-/** Quem trata as respostas dos clientes (o servidor liga na subida) */
+/** Quem trata as respostas dos clientes (o servidor liga na subida); roda no contexto da empresa da sessão */
 export const aoReceberMensagemWhatsapp = (fn: RecebeMensagem) => { aoReceber = fn; };
-const contador = criarContadorDiario(LIMITE_POR_DIA);
 
-export const estadoWhatsappQr = () => ({
-  status,
-  qr: status === 'aguardando_qr' ? qrImagem : null,
-  numero,
-  enviadosHoje: LIMITE_POR_DIA - contador.restantes(),
-  limitePorDia: LIMITE_POR_DIA,
-});
+/** Quantas empresas estão com o WhatsApp conectado neste processo */
+export const sessoesWhatsappConectadas = () => [...sessoes.values()].filter((s) => s.status === 'conectado').length;
 
-let conectando = false;
+export const estadoWhatsappQr = (empresaId = empresaDoContexto()) => {
+  const s = sessao(empresaId);
+  return {
+    status: s.status,
+    qr: s.status === 'aguardando_qr' ? s.qrImagem : null,
+    numero: s.numero,
+    enviadosHoje: LIMITE_POR_DIA - s.contador.restantes(),
+    limitePorDia: LIMITE_POR_DIA,
+  };
+};
+
 const PRAZO_MAPA_SEGUNDOS = 3 * 86_400;
 const chaveLid = (lid: string) => `wa-lid:${lid.split('@')[0].split(':')[0]}`;
 const chaveEnquete = (id: string) => `wa-enquete:${id}`;
 type EnqueteGuardada = { segredo: string; jid: string; opcoes: string[] };
 const log = (texto: string) => console.log(`[WhatsApp Webhook] ${texto}`);
-const ehOProprioNumero = (jid: string) => Boolean(sock?.user?.id) && jidNormalizedUser(sock!.user!.id) === jidNormalizedUser(jid);
+const ehOProprioNumero = (sock: WASocket | null, jid: string) => Boolean(sock?.user?.id) && jidNormalizedUser(sock!.user!.id) === jidNormalizedUser(jid);
 const mascarar = (jid: string | null) => (jid ? mascararTelefone(telefoneDoWhatsapp(jid)) ?? '?' : 'desconhecido');
-export const conectarWhatsappQr = async () => {
+export const conectarWhatsappQr = async (empresaId = empresaDoContexto()): Promise<void> => {
+  const s = sessao(empresaId);
+  const pasta = pastaSessao(empresaId);
   // Dois cliques seguidos não podem abrir duas conexões no mesmo número
-  if (sock || conectando) return;
-  conectando = true;
-  status = 'iniciando';
+  const geracao = s.geracao;
+  if (s.sock || s.conectando === geracao) return;
+  s.conectando = geracao;
+  s.status = 'iniciando';
   let auth: Awaited<ReturnType<typeof useMultiFileAuthState>>;
   let versao: Awaited<ReturnType<typeof fetchLatestBaileysVersion>>['version'] | undefined;
   try {
-    auth = await useMultiFileAuthState(PASTA_SESSAO);
+    await mkdir(pasta, { recursive: true });
+    auth = await useMultiFileAuthState(pasta);
     // A versão do WhatsApp Web embutida na biblioteca envelhece e o servidor recusa sem mostrar QR
     versao = (await fetchLatestBaileysVersion().catch(() => null))?.version;
   } catch (erro) {
-    status = 'desconectado';
+    s.status = 'desconectado';
     throw erro;
   } finally {
-    conectando = false;
+    if (s.conectando === geracao) s.conectando = null;
   }
+  if (s.geracao !== geracao) return; // desconectada (suspensa, módulo desligado) enquanto conectava
   const { state, saveCreds } = auth;
   const atual = makeWASocket({
     auth: state,
@@ -179,15 +218,15 @@ export const conectarWhatsappQr = async () => {
     markOnlineOnConnect: false,
     syncFullHistory: false,
   });
-  sock = atual;
+  s.sock = atual;
   atual.ev.on('creds.update', saveCreds);
   // Ligado a cada socket novo: depois de reconectar, o socket novo recebe o mesmo tratamento
-  atual.ev.on('messages.upsert', async ({ messages, type }) => {
+  atual.ev.on('messages.upsert', ({ messages, type }) => naEmpresa(empresaId, async () => {
     if (type !== 'notify' || !aoReceber) return;
     for (const m of messages) {
       const recebida = lerMensagemRecebida(m as MensagemBaileys);
       if (!recebida) {
-        if (m.key.fromMe && (m.message?.conversation || m.message?.extendedTextMessage?.text) && m.key.remoteJid && ehOProprioNumero(m.key.remoteJid)) {
+        if (m.key.fromMe && (m.message?.conversation || m.message?.extendedTextMessage?.text) && m.key.remoteJid && ehOProprioNumero(s.sock, m.key.remoteJid)) {
           log('Resposta escrita no próprio número conectado (conversa "Você"): ignorada. O cliente precisa ser outro celular.');
         }
         continue;
@@ -203,47 +242,49 @@ export const conectarWhatsappQr = async () => {
         await aoReceber(jid, texto, async (resposta) => {
           // Pausa curta de pessoa digitando antes de responder
           await new Promise((r) => setTimeout(r, 2000 + Math.random() * 3000));
-          await sock?.sendMessage(recebida.destino, { text: resposta });
+          await s.sock?.sendMessage(recebida.destino, { text: resposta });
         });
       } catch (erro) {
         console.error('[WhatsApp Webhook] Falha ao tratar resposta:', erro instanceof Error ? erro.message : 'erro desconhecido');
       }
     }
-  });
+  }));
   atual.ev.on('connection.update', async ({ connection, lastDisconnect, qr }) => {
-    if (sock !== atual) return; // socket antigo, já trocado
+    if (s.sock !== atual) return; // socket antigo, já trocado
     if (qr) {
-      qrImagem = await QRCode.toDataURL(qr);
-      status = 'aguardando_qr';
+      const imagem = await QRCode.toDataURL(qr);
+      if (s.sock !== atual) return; // desconectada enquanto a imagem era gerada
+      s.qrImagem = imagem;
+      s.status = 'aguardando_qr';
     }
     if (connection === 'open') {
-      tentativasReconexao = 0;
-      status = 'conectado';
-      qrImagem = null;
-      numero = atual.user?.id.split(':')[0].split('@')[0] ?? null;
-      console.log('[WHATSAPP] Conectado por QR code.');
+      s.tentativasReconexao = 0;
+      s.status = 'conectado';
+      s.qrImagem = null;
+      s.numero = atual.user?.id.split(':')[0].split('@')[0] ?? null;
+      console.log(`[WHATSAPP] Conectado por QR code (empresa ${empresaId}).`);
     }
     if (connection === 'close') {
-      sock = null;
+      s.sock = null;
       if (codigoDesconexao(lastDisconnect?.error) === DisconnectReason.loggedOut) {
         // Desconectado pelo celular: apaga a sessão para gerar um QR novo na próxima vez
-        status = 'desconectado';
-        numero = null;
-        await rm(PASTA_SESSAO, { recursive: true, force: true });
+        s.status = 'desconectado';
+        s.numero = null;
+        await rm(pasta, { recursive: true, force: true });
         console.log('[WHATSAPP] Sessão encerrada pelo celular.');
       } else {
         // Queda de rede ou reinício pedido pelo WhatsApp (comum logo após ler o QR): reconecta, esperando cada vez
         // mais; se o WhatsApp recusar sempre (ex.: versão antiga), desiste e a tela volta a oferecer o QR
-        const espera = esperaReconexao(tentativasReconexao);
-        tentativasReconexao += 1;
+        const espera = esperaReconexao(s.tentativasReconexao);
+        s.tentativasReconexao += 1;
         if (espera === null) {
-          status = 'desconectado';
-          tentativasReconexao = 0;
+          s.status = 'desconectado';
+          s.tentativasReconexao = 0;
           console.error('[WHATSAPP] Não foi possível reconectar; conecte de novo pela tela.');
           return;
         }
-        status = 'iniciando';
-        setTimeout(() => { void conectarWhatsappQr().catch(() => { status = 'desconectado'; }); }, espera);
+        s.status = 'iniciando';
+        setTimeout(() => { if (s.geracao === geracao) void conectarWhatsappQr(empresaId).catch(() => { s.status = 'desconectado'; }); }, espera);
       }
     }
   });
@@ -270,50 +311,69 @@ export async function lerVoto(atual: Pick<WASocket, 'user'>, m: MensagemBaileys,
   return null;
 }
 
-export const desconectarWhatsappQr = async () => {
-  const atual = sock;
-  sock = null;
-  status = 'desconectado';
-  qrImagem = null;
-  numero = null;
-  await atual?.logout().catch(() => atual.end(undefined));
-  await rm(PASTA_SESSAO, { recursive: true, force: true });
+/** apagarSessao=false: só derruba a conexão (empresa suspensa ou módulo desligado), o número volta ao reativar */
+export const desconectarWhatsappQr = async (empresaId = empresaDoContexto(), apagarSessao = true) => {
+  const s = sessao(empresaId);
+  const atual = s.sock;
+  s.geracao += 1;
+  s.sock = null;
+  s.status = 'desconectado';
+  s.qrImagem = null;
+  s.numero = null;
+  if (apagarSessao) {
+    await atual?.logout().catch(() => atual.end(undefined));
+    await rm(pastaSessao(empresaId), { recursive: true, force: true });
+  } else {
+    atual?.end(undefined);
+  }
 };
 
-/** Ao subir a API: reconecta sozinho se já havia um número conectado antes */
-export const retomarWhatsappQr = async () => {
-  const { state } = await useMultiFileAuthState(PASTA_SESSAO);
-  if (state.creds.registered) await conectarWhatsappQr();
+/** Ao subir a API: reconecta as empresas ativas com módulo de WhatsApp que já tinham número conectado */
+export const retomarWhatsappQr = async (empresaIds: string[]) => {
+  if (process.env.WHATSAPP_QR_PASTA) {
+    // Sem permissão na pasta antiga, só a empresa padrão relê o QR: as outras reconectam
+    await adotarSessaoDaRaiz(PASTA_BASE, EMPRESA_PADRAO_ID).catch((erro) => console.error('[WHATSAPP] Sessão antiga não aproveitada:', erro instanceof Error ? erro.message : 'erro'));
+  }
+  for (const id of empresaIds) {
+    const pasta = pastaSessao(id);
+    if (!existsSync(pasta)) continue;
+    const { state } = await useMultiFileAuthState(pasta);
+    // "registered" só fica verdadeiro no pareamento por código; quem leu o QR tem o próprio número em "me"
+    if (state.creds.me?.id) await conectarWhatsappQr(id).catch((erro) => console.error(`[WHATSAPP] Empresa ${id}: não foi possível retomar:`, erro instanceof Error ? erro.message : 'erro'));
+  }
 };
 
+/** Provedor da empresa do contexto (as tarefas rodam empresa por empresa) */
 export const whatsappQr: WhatsappProvider = {
-  get ativo() { return status === 'conectado'; },
-  podeEnviar: () => status === 'conectado' && contador.restantes() > 0,
+  get ativo() { const id = empresaAtual(); return !!id && sessao(id).status === 'conectado'; },
+  podeEnviar: () => { const id = empresaAtual(); return !!id && sessao(id).status === 'conectado' && sessao(id).contador.restantes() > 0; },
   recebeRespostas: true,
   enviar: async (telefone, mensagem) => {
-    const espera = esperaAteProximo(ultimoEnvio, Date.now());
+    const s = sessao(empresaDoContexto());
+    const espera = esperaAteProximo(s.ultimoEnvio, Date.now());
     if (espera > 0) await new Promise((r) => setTimeout(r, espera));
-    if (!sock || status !== 'conectado') throw new Error('WhatsApp desconectado.');
-    if (contador.restantes() <= 0) throw new Error('Limite diário de mensagens atingido.');
+    if (!s.sock || s.status !== 'conectado') throw new Error('WhatsApp desconectado.');
+    if (s.contador.restantes() <= 0) throw new Error('Limite diário de mensagens atingido.');
     // Mandar para número sem WhatsApp é um dos sinais que mais levam a bloqueio
-    const existe = (await sock.onWhatsApp(jidDoTelefone(telefone)))?.[0];
-    ultimoEnvio = Date.now();
+    const existe = (await s.sock.onWhatsApp(jidDoTelefone(telefone)))?.[0];
+    s.ultimoEnvio = Date.now();
     if (!existe?.exists) throw new Error('Número sem WhatsApp.');
     // Lembrete para o próprio número conectado: o WhatsApp guarda na conversa "Você", sem notificação, e a resposta
     // sai como mensagem do próprio número (ignorada). Para testar, o cliente precisa ser outro celular
-    if (ehOProprioNumero(existe.jid)) log(`Atenção: o cliente ${mascarar(existe.jid)} é o próprio número conectado no QR. A mensagem fica na conversa "Você" do WhatsApp e a resposta não é lida. Teste com outro celular.`);
-    await sock.sendMessage(existe.jid, { text: mensagem });
-    contador.registrar();
+    if (ehOProprioNumero(s.sock, existe.jid)) log(`Atenção: o cliente ${mascarar(existe.jid)} é o próprio número conectado no QR. A mensagem fica na conversa "Você" do WhatsApp e a resposta não é lida. Teste com outro celular.`);
+    await s.sock.sendMessage(existe.jid, { text: mensagem });
+    s.contador.registrar();
     if (typeof existe.lid === 'string' && existe.lid) await redisService.set(chaveLid(existe.lid), existe.jid, PRAZO_MAPA_SEGUNDOS);
   },
   // Enquete de 1 clique logo depois do lembrete (aparece em qualquer Android/iPhone, ao contrário de botões fora da API oficial)
   enviarEnquete: async (telefone, titulo, opcoes) => {
-    if (!sock || status !== 'conectado') throw new Error('WhatsApp desconectado.');
+    const s = sessao(empresaDoContexto());
+    if (!s.sock || s.status !== 'conectado') throw new Error('WhatsApp desconectado.');
     const jid = jidDoTelefone(telefone);
-    const existe = (await sock.onWhatsApp(jid))?.[0];
+    const existe = (await s.sock.onWhatsApp(jid))?.[0];
     if (!existe?.exists) throw new Error('Número sem WhatsApp.');
     await new Promise((r) => setTimeout(r, 1500 + Math.random() * 1500));
-    const enviada = await sock.sendMessage(existe.jid, { poll: { name: titulo, values: opcoes, selectableCount: 1 } });
+    const enviada = await s.sock.sendMessage(existe.jid, { poll: { name: titulo, values: opcoes, selectableCount: 1 } });
     const segredo = enviada?.message?.messageContextInfo?.messageSecret;
     if (!enviada?.key.id || !segredo) throw new Error('Enquete enviada sem chave para ler o voto.');
     const guardada: EnqueteGuardada = { segredo: Buffer.from(segredo).toString('base64'), jid: existe.jid, opcoes };

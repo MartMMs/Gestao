@@ -1,4 +1,5 @@
 import { formatarDataHoraBR } from '@shared/datasBR';
+import { Carregando } from '../../../components/Carregando';
 import { formatarDataBR } from '@shared/datasBR';
 import React, { useMemo, useState } from 'react';
 import { formatarReais } from '../../../utils/formatters';
@@ -34,6 +35,12 @@ const STATUS_ROTULO: Record<string, string> = { completed: 'Concluído', no_show
 const ACAO_ROTULO: Record<string, string> = {
   'servico.criado': 'Serviço criado',
   'servico.alterado': 'Serviço alterado',
+  'plataforma.acesso_suporte': 'Suporte entrou no painel',
+  'plataforma.perfil': 'Slogan ou palavras alterados pelo suporte',
+  'plataforma.modo_solo': 'Modo Solo alterado pelo suporte',
+  'equipe.conta_criada': 'Conta da equipe criada',
+  'equipe.acesso_alterado': 'Acesso de alguém da equipe alterado',
+  'equipe.conta_removida': 'Conta da equipe removida',
   'servico.tirado_de_linha': 'Serviço tirado de linha',
   'servico.reativado': 'Serviço voltou ao catálogo',
   'servico.excluido': 'Serviço excluído',
@@ -58,6 +65,15 @@ const ACAO_ROTULO: Record<string, string> = {
   'escala.ausencia.remover': 'Ausência removida da escala',
   'conta.senha': 'Troca de senha',
   'whatsapp.conectar': 'WhatsApp conectado',
+  'plataforma.criar_empresa': 'Conta criada pelo suporte da plataforma',
+  'plataforma.editar_plano': 'Plano alterado pelo suporte',
+  'plataforma.suspender': 'Acesso suspenso pelo suporte',
+  'plataforma.reativar': 'Acesso reativado pelo suporte',
+  'plataforma.senha_proprietario': 'Senha do proprietário redefinida pelo suporte',
+  'plataforma.aparencia_login': 'Tela de login alterada pelo suporte',
+  'plataforma.criar_usuario': 'Usuário criado pelo suporte',
+  'plataforma.editar_usuario': 'Usuário alterado pelo suporte',
+  'plataforma.senha_usuario': 'Senha de usuário redefinida pelo suporte',
   'whatsapp.desconectar': 'WhatsApp desconectado',
   'whatsapp.mensagens': 'Mensagens de lembrete (WhatsApp)',
 };
@@ -133,7 +149,7 @@ const valorLegivel = (campo: string, v: unknown) => {
 function DetalheProfissional({ colaboradorId, de, ate, usarComissao }: { colaboradorId: string; de: string; ate: string; usarComissao: boolean }) {
   const { token } = useAuth();
   const { data, isLoading, error } = useAtendimentosDoRelatorio(token, colaboradorId, de, ate);
-  if (isLoading) return <p className="text-xs text-on-surface-variant p-3">Carregando atendimentos...</p>;
+  if (isLoading) return <Carregando rotulo="Carregando atendimentos" className="p-3" />;
   if (error) return <p className="text-xs text-error p-3">{isApiError(error) ? error.message : 'Não foi possível carregar os atendimentos.'}</p>;
   if (!data?.atendimentos.length) return <p className="text-xs text-on-surface-variant p-3">Nenhum atendimento no período.</p>;
   return (
@@ -182,7 +198,7 @@ function HistoricoAlteracoes() {
     <div className="bg-surface-container-lowest border border-outline-variant/10 rounded-3xl p-5">
       <h3 className="text-sm font-bold uppercase tracking-widest text-on-surface-variant mb-1">Histórico de alterações</h3>
       <p className="text-xs text-on-surface-variant mb-3">Serviços, preços, horários, cobrança do totem, WhatsApp, escala e alterações de conta: quem mudou e quando.</p>
-      {isLoading && <p className="text-xs text-on-surface-variant">Carregando...</p>}
+      {isLoading && <Carregando />}
       {error && (
         <p role="alert" className="text-xs text-error">
           Não foi possível carregar o histórico.{' '}
@@ -273,10 +289,7 @@ export function RelatorioFinanceiroTab() {
       )}
       {/* Primeira carga: spinner; recarga em segundo plano (agenda mudou): aviso discreto, os números atuais ficam na tela */}
       {isLoading ? (
-        <div role="status" className="flex items-center gap-2 py-10 justify-center text-sm text-on-surface-variant">
-          <span className="material-symbols-outlined animate-spin text-primary" aria-hidden="true">progress_activity</span>
-          Carregando relatório...
-        </div>
+        <Carregando rotulo="Carregando relatório" linhas={5} className="py-6" />
       ) : isFetching && (
         <p role="status" className="flex items-center gap-1 text-xs text-on-surface-variant">
           <span className="material-symbols-outlined animate-spin text-[14px]" aria-hidden="true">progress_activity</span>
@@ -386,7 +399,7 @@ export function RelatorioFinanceiroTab() {
         </>
       )}
 
-      {currentUser?.role === 'admin' && <HistoricoAlteracoes />}
+      {currentUser?.role === 'supervisor' && <HistoricoAlteracoes />}
       <AcessosHistoricoClientes />
     </motion.div>
   );

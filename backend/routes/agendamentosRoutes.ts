@@ -2,7 +2,7 @@ import { formatarDataBR } from '../../shared/datasBR';
 import { Router, Request } from 'express';
 import { Prisma, type Cliente } from '@prisma/client';
 import { prisma } from '../db';
-import { getUsuario, usuarioEhSupervisor, usuarioGerenciaAgenda, verificarSupervisorToken, verificarToken } from '../auth';
+import { getUsuario, quemAcessou, usuarioEhSupervisor, usuarioGerenciaAgenda, verificarSupervisorToken, verificarToken } from '../auth';
 import { HttpError, ipDoCliente, responderErro, type Notificar } from '../lib/http';
 import { transacaoComTravas, travarAgenda, travarAgendamento, travarChave } from '../lib/transacao';
 import { NOME_CLIENTE_REMOVIDO, clienteComMesmoNome, mensagemNomeDuplicado, travarNomeCliente } from '../lib/clientes';
@@ -418,7 +418,7 @@ export function createAgendamentosRouter(notificar: Notificar) {
       // Histórico tem dados de saúde: o acesso fica gravado antes da resposta (sem registro, sem dados)
       if (clienteId) {
         await prisma.acessoHistoricoCliente.create({
-          data: { colaboradorId: getUsuario(req)?.id ?? 'desconhecido', clienteId, ip: ipDoCliente(req), registros: agendamentos.length },
+          data: { colaboradorId: quemAcessou(req), clienteId, ip: ipDoCliente(req), registros: agendamentos.length },
         });
       }
       const acesso = await clientesComAcessoSaude(req);

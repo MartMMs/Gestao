@@ -5,7 +5,7 @@
 import type { Prisma } from '@prisma/client';
 import { codigoReserva } from '../../shared/codigoReserva';
 import { formatarBR, formatarDataBR, horaDe } from '../../shared/datasBR';
-import { MENSAGEM_PADRAO, OPCAO_NAO, OPCAO_SIM, TEXTO_CONFIRMACAO, TITULO_CONFIRMACAO, preencherMensagem } from '../../shared/mensagemLembrete';
+import { MENSAGEM_PADRAO, OPCAO_NAO, OPCAO_SIM, RODAPE_SAIR, TEXTO_CONFIRMACAO, TITULO_CONFIRMACAO, preencherMensagem } from '../../shared/mensagemLembrete';
 
 export interface WhatsappProvider {
   /** false = nada sai de verdade (modo log) */
@@ -59,7 +59,7 @@ export type EmpresaDoLembrete = { nome: string; telefone?: string | null; endere
 // Sem nome de serviço nem dado de saúde: a mensagem pode ser lida por quem pegar o celular. Com mensagens da casa,
 // sorteia uma (variar o texto também ajuda o número a não ser bloqueado)
 export const montarLembrete = (empresa: EmpresaDoLembrete, ag: AgendamentoParaLembrete, sorteio = Math.random()) =>
-  textoDoLembrete(empresa, ag, sorteio) + (empresa.pedeConfirmacao === true ? TEXTO_CONFIRMACAO : '');
+  textoDoLembrete(empresa, ag, sorteio) + (empresa.pedeConfirmacao === true ? TEXTO_CONFIRMACAO : '') + RODAPE_SAIR;
 
 const textoDoLembrete = (dadosEmpresa: EmpresaDoLembrete, ag: AgendamentoParaLembrete, sorteio: number) => {
   const primeiroNome = ag.clienteNome.trim().split(/\s+/)[0] || ag.clienteNome;

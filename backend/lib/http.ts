@@ -29,7 +29,7 @@ export const conflitoDeTransacao = (error: unknown) => {
 export const responderErro = (res: Response, error: unknown, mensagemPadrao: string) => {
   // Resposta já enviada (falha depois do envio): só registra, nunca responde duas vezes
   if (res.headersSent) {
-    console.error(`[API] ${mensagemPadrao} (após a resposta):`, redactSensitiveData(error));
+    console.error(`[API] [REQ ${res.locals?.requestId ?? '-'}] ${mensagemPadrao} (após a resposta):`, redactSensitiveData(error));
     return res;
   }
   if (error instanceof HttpError) return res.status(error.status).json({ erro: error.message, ...(error.codigo ? { code: error.codigo } : {}) });
@@ -44,8 +44,9 @@ export const responderErro = (res: Response, error: unknown, mensagemPadrao: str
   if (codigo === 'P2028' || conflitoDeTransacao(error)) {
     return res.status(503).json({ erro: 'Outra operação está alterando estes dados agora. Tente salvar de novo em instantes.' });
   }
-  console.error(`[API] ${mensagemPadrao}:`, redactSensitiveData(error));
-  return res.status(500).json({ erro: mensagemPadrao });
+  const ref = res.locals?.requestId as string | undefined;
+  console.error(`[API]${ref ? ` [REQ ${ref}]` : ''} ${mensagemPadrao}:`, redactSensitiveData(error));
+  return res.status(500).json({ erro: ref ? `${mensagemPadrao} (código ${ref})` : mensagemPadrao, ...(ref ? { ref } : {}) });
 };
 
 export type Notificar = () => void;

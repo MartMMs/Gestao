@@ -62,3 +62,4 @@ prints-sistema/
 # Skills de agentes instaladas localmente (npx skills add)
 .agents/
 skills-lock.json
+storage/

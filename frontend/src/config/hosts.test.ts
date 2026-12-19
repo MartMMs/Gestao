@@ -92,3 +92,29 @@ describe('noCaminho', () => {
     expect(noCaminho('/painel', '/')).toBe(false);
   });
 });
+
+describe('slugDaUrl', () => {
+  it('corrige maiúscula e acento, e aceita a barra no fim', async () => {
+    const { slugDaUrl } = await carregar();
+    expect(slugDaUrl('/Clinica-Bela/')).toBe('clinica-bela');
+    expect(slugDaUrl('/cl%C3%ADnica-bela')).toBe('clinica-bela');
+    expect(slugDaUrl('/totem/Spa')).toBe('spa');
+  });
+
+  it('só o link vazio é a empresa padrão; nome impossível ou reservado nunca cai nela', async () => {
+    const { slugDaUrl } = await carregar();
+    expect(slugDaUrl('/')).toBeNull();
+    expect(slugDaUrl('/totem')).toBeNull();
+    for (const ruim of ['/clinica_bela', '/login', '/%', '/a b']) expect(slugDaUrl(ruim), ruim).toBe('-');
+  });
+});
+
+describe('linkDeAgendamento', () => {
+  it('empresa padrão sem slug; as outras com /<slug> (QR da TV, login e /master usam o mesmo link)', async () => {
+    vi.stubEnv('VITE_AUTOATENDIMENTO_URL', 'https://agendar.kore.com.br/');
+    const { linkDeAgendamento } = await carregar();
+    expect(linkDeAgendamento()).toBe('https://agendar.kore.com.br/');
+    expect(linkDeAgendamento('spa-x')).toBe('https://agendar.kore.com.br/spa-x');
+    expect(linkDeAgendamento('padrao')).toBe('https://agendar.kore.com.br/');
+  });
+});

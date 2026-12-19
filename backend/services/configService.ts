@@ -1,3 +1,5 @@
+import { idEmpresa } from '../lib/contexto';
+import { metaDaEmpresa } from './tenantService';
 import { lerAlmocos, partesNoFuso } from '../../shared/agenda';
 import type { ConfiguracaoEmpresa } from '@prisma/client';
 import { prisma } from '../db';
@@ -8,7 +10,7 @@ import { criarGatewayHttp } from './gatewayPagamento';
 
 export const EMPRESA_PADRAO = {
   id: 'default',
-  nomeEmpresa: 'OmniGestão - Atendimentos & Agendamentos',
+  nomeEmpresa: 'Kore Gestão',
   segmento: 'geral',
   slogan: 'Gestão inteligente e experiência de excelência para seus clientes.',
   icone: 'storefront',
@@ -34,11 +36,23 @@ export const AUTOATENDIMENTO_PADRAO = {
   mensagemBoasVindas: 'Bem-vindo ao nosso autoatendimento. Reserve seu horário com facilidade.',
 };
 
-export const getEmpresaConfig = () => prisma.configuracaoEmpresa.upsert({
-  where: { id: 'default' },
-  update: {},
-  create: EMPRESA_PADRAO,
-});
+// Default antigo do schema (mudar exige migration): quem nunca trocou o nome passa a ver o padrão da plataforma
+const NOME_LEGADO = 'OmniGestão - Atendimentos & Agendamentos';
+
+export const getEmpresaConfig = async () => {
+  const [empresa, meta] = await Promise.all([
+    prisma.configuracaoEmpresa.upsert({
+      where: { empresaId: idEmpresa() },
+      update: {},
+      // Empresa nova: a configuração dela nasce com os padrões (a da empresa padrão continua com o id 'default')
+      create: { ...EMPRESA_PADRAO, id: idEmpresa() },
+    }),
+    metaDaEmpresa(idEmpresa()),
+  ]);
+  const config = empresa.nomeEmpresa === NOME_LEGADO ? { ...empresa, nomeEmpresa: EMPRESA_PADRAO.nomeEmpresa } : empresa;
+  // Sem o módulo de anamnese no plano, a ficha nunca é exigida (nem no totem, nem na recepção)
+  return meta && !meta.moduloAnamnese ? { ...config, exigirAnamnese: false } : config;
+};
 
 // Lista branca: só estes campos saem para quem não está logado (totem, TV, login) e no aviso em tempo real.
 // Campo novo no schema fica de fora até ser incluído aqui (os textos do WhatsApp ficam em /whatsapp/mensagens, só admin)
@@ -48,6 +62,8 @@ const CAMPOS_EMPRESA_PUBLICOS = [
   'horaFechamento', 'horaLimiteAgendamento', 'diasFuncionamento', 'diasEspeciais',
   // Horário de atendimento (expediente e almoço) é o que o totem e a grade precisam para oferecer horários: público
   'modoSolo', 'meuHorario', 'almocosDoDia', 'antecedenciaMinimaMinutos', 'permitirPassarFechamento', 'atualizadoEm',
+  // Marca da tela de login (pública por natureza: aparece antes de entrar)
+  'loginCapaModo', 'loginCapaUrl', 'loginTitulo', 'loginSubtitulo', 'logoUrl',
 ] as const satisfies readonly (keyof ConfiguracaoEmpresa)[];
 
 export type EmpresaPublica = Pick<ConfiguracaoEmpresa, (typeof CAMPOS_EMPRESA_PUBLICOS)[number]> & { whatsappAtivo: boolean };
@@ -61,9 +77,9 @@ export const empresaPublica = (empresa: ConfiguracaoEmpresa): EmpresaPublica => 
 });
 
 export const getAutoatendimentoConfig = () => prisma.configuracaoAutoatendimento.upsert({
-  where: { id: 'default' },
+  where: { empresaId: idEmpresa() },
   update: {},
-  create: AUTOATENDIMENTO_PADRAO,
+  create: { ...AUTOATENDIMENTO_PADRAO, id: idEmpresa() },
 });
 
 // Integração com o banco: a cobrança (Pix "copia e cola" e, se houver, checkout de cartão) vem do adapter HTTP de

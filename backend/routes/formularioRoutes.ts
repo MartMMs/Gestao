@@ -1,4 +1,4 @@
-import { EMPRESA_PADRAO_ID } from '../lib/tenant';
+import { idEmpresa } from '../lib/contexto';
 import { Router } from 'express';
 import { prisma } from '../db';
 import { getUsuario, usuarioEhSupervisor, usuarioGerenciaAgenda, verificarSupervisorToken, verificarToken } from '../auth';
@@ -90,7 +90,7 @@ export function createFormularioRouter(notificar: Notificar, notificarFormulario
           }
         }
         if (!mudou) return { antes, depois: antes };
-        await tx.configuracaoEmpresa.update({ where: { id: 'default' }, data: { formularioVersao: nova } });
+        await tx.configuracaoEmpresa.update({ where: { empresaId: idEmpresa() }, data: { formularioVersao: nova } });
         const depois = await lerCampos(tx);
         await registrarAuditoria(req, {
           acao: 'formulario.anamnese', alvo: 'Formulário de anamnese',
@@ -124,13 +124,12 @@ export function createFormularioRouter(notificar: Notificar, notificarFormulario
         await tx.campoFormulario.updateMany({ where: { ativa: true }, data: { ativa: false, versao: nova } });
         for (const [ordem, campo] of preset.entries()) {
           await tx.campoFormulario.upsert({
-            // shortcut: empresa padrão fixa até a Fase B trazer o empresaId da sessão
-            where: { empresaId_chave: { empresaId: EMPRESA_PADRAO_ID, chave: campo.chave } },
+            where: { empresaId_chave: { empresaId: idEmpresa(), chave: campo.chave } },
             update: { ...campo, ordem, ativa: true, versao: nova },
             create: { ...campo, ordem, ativa: true, versao: nova },
           });
         }
-        await tx.configuracaoEmpresa.update({ where: { id: 'default' }, data: { formularioVersao: nova } });
+        await tx.configuracaoEmpresa.update({ where: { empresaId: idEmpresa() }, data: { formularioVersao: nova } });
         const resultado = await lerCampos(tx);
         await registrarAuditoria(req, {
           acao: 'formulario.preset', alvo: `Modelo do segmento (${segmento})`,
@@ -152,6 +151,8 @@ export function createFormularioRouter(notificar: Notificar, notificarFormulario
   router.get('/clientes/:id/fichas', verificarToken, async (req, res) => {
     try {
       const { id } = req.params;
+      // Cliente de outra empresa (ou inexistente): 404, não uma lista vazia
+      if (!(await prisma.cliente.findUnique({ where: { id }, select: { id: true } }))) return res.status(404).json({ erro: 'Cliente não encontrado.' });
       if (!(await veSaudeDoCliente(req, id))) return res.status(403).json({ erro: 'A ficha é visível só para a supervisão e para o profissional do atendimento.' });
       const fichas = await prisma.fichaPreenchida.findMany({
         where: { clienteId: id, vinculadaAoCliente: true }, orderBy: { preenchidoEm: 'desc' }, take: 50,

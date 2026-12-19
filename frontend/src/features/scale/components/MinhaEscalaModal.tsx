@@ -1,4 +1,5 @@
 import { formatarDataBR } from '@shared/datasBR';
+import { Carregando } from '../../../components/Carregando';
 import React, { useState } from 'react';
 import { useAuth } from '../../../AuthContext';
 import { useMinhaEscala, type MeuDia, type TipoMeuDia } from '../../../api';
@@ -41,7 +42,7 @@ export function MinhaEscalaModal({ onClose }: { onClose: () => void }) {
   const deslocamento = (new Date(Date.UTC(ano, m - 1, 1)).getUTCDay() + 6) % 7; // semana começa na segunda
 
   return (
-    <div className="fixed inset-0 bg-black/55 backdrop-blur-sm z-80 p-0 sm:p-4 flex items-end sm:items-center justify-center" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+    <div className="fixed inset-0 bg-black/65 backdrop-blur-[2px] z-80 p-0 sm:p-4 flex items-end sm:items-center justify-center" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
       <div role="dialog" aria-modal="true" aria-label="Minha Escala" className="bg-surface-container-low w-full sm:max-w-xl max-h-[92vh] overflow-y-auto rounded-t-3xl sm:rounded-3xl border border-outline-variant/10 shadow-2xl p-5 sm:p-6">
         <div className="flex items-center justify-between mb-4">
           <h3 className="text-lg font-headline text-primary">Minha Escala</h3>
@@ -77,7 +78,7 @@ export function MinhaEscalaModal({ onClose }: { onClose: () => void }) {
           </button>
         </div>
 
-        {isLoading && <p className="text-sm text-on-surface-variant">Carregando...</p>}
+        {isLoading && <Carregando rotulo="Carregando escala" />}
         {isError && <p role="alert" className="text-sm text-error">Não foi possível carregar sua escala.</p>}
         {data && data.dias.length === 0 && <p className="text-sm text-on-surface-variant">Você não tem escala cadastrada neste mês.</p>}
 

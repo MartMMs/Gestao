@@ -8,7 +8,6 @@ import {
   loginPelaTela,
   nomeClienteTeste,
   reservarHorarioNoTotem,
-  descartarAlteracoes,
 } from './credenciais';
 
 const sufixo = () => Array.from({ length: 6 }, () => String.fromCharCode(97 + Math.floor(Math.random() * 26))).join('');
@@ -274,7 +273,8 @@ test.describe('Pacote 1 — Faxina Visual, Permissões e Correções', () => {
     await expect(page.getByTitle(/Auditoria CLT/i)).toHaveCount(0);
 
     // Aba Equipe & Papéis: card do Admin não tem jornada nem botão Montar escala
-    await page.getByRole('button', { name: /Equipe & Papéis/i }).click();
+    await page.getByRole('button', { name: /Acessar Módulo RH/i }).click();
+    await page.getByRole('button', { name: /Profissionais e Cargos/i }).click();
     const cardAdmin = page.locator('div.rounded-2xl').filter({ hasText: 'Admin E2E' }).first();
     await expect(cardAdmin).toBeVisible();
     await expect(cardAdmin).not.toContainText(/h\/sem|6x1|5x2|12x36/i);
@@ -286,19 +286,17 @@ test.describe('Pacote 1 — Faxina Visual, Permissões e Correções', () => {
     await expect(modalCriar.getByLabel('Domingos de folga / mês')).toBeVisible();
     await expect(modalCriar.getByLabel('Carga horária semanal (h)')).toBeVisible();
 
-    await modalCriar.locator('select').first().selectOption('admin');
-    await expect(modalCriar.getByLabel('Domingos de folga / mês')).toHaveCount(0);
-    await expect(modalCriar.getByLabel('Carga horária semanal (h)')).toHaveCount(0);
-    await expect(modalCriar.getByText('Habilidades')).toHaveCount(0);
+    // O papel Administrador não é mais oferecido ao cliente (só Supervisor, Recepção e Colaborador)
+    await expect(modalCriar.locator('select').first().locator('option[value="admin"]')).toHaveCount(0);
     await page.keyboard.press('Escape');
-    await descartarAlteracoes(page);
     await expect(modalCriar).toBeHidden();
 
-    // Aba Empresa & Segmento: presets colapsados por padrão
-    await page.getByRole('button', { name: /Empresa & Segmento/i }).click();
-    const botaoPresets = page.getByRole('button', { name: /Alterar modelo de negócio/i });
-    await expect(botaoPresets).toBeVisible();
-    await expect(botaoPresets).toHaveAttribute('aria-expanded', 'false');
+    // Configurações: perfil, segmento e terminologia ficam só no /master
+    await page.getByRole('button', { name: /Voltar para Operação/i }).click();
+    await page.getByRole('button', { name: 'Configurações', exact: true }).click();
+    await expect(page.getByRole('button', { name: 'Perfil da empresa' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: /Alterar modelo de negócio/i })).toHaveCount(0);
+    await expect(page.getByText('Terminologia no Sistema')).toHaveCount(0);
 
     // Sair e entrar como Supervisor
     await page.getByTitle('Sair').click();

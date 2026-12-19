@@ -394,10 +394,13 @@ export function usePlanejamentoEscala({
     setIsScaleGeneratorOpen(true);
   };
 
+  // Preenche ao abrir e ao trocar de colaborador; a equipe recarregada (outro aparelho) não apaga o que já foi escolhido
+  const geradorPreenchidoRef = useRef('');
   useEffect(() => {
-    if (!isScaleGeneratorOpen) return;
+    if (!isScaleGeneratorOpen) { geradorPreenchidoRef.current = ''; return; }
     const employee = activeNonAdminEmployees.find((emp) => emp.id === scaleGeneratorEmployeeId);
-    if (!employee) return;
+    if (!employee || geradorPreenchidoRef.current === employee.id) return;
+    geradorPreenchidoRef.current = employee.id;
     setScaleGeneratorType(employee.tipoEscala || '6x1');
     setScaleGeneratorSundayOffs(employee.folgasDomingoNoMes ?? 2);
     setScaleGeneratorTurno(employee.turnoPadrao || '');

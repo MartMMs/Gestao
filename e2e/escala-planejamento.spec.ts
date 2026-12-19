@@ -256,19 +256,13 @@ test.describe('Grade de Escalas: propostas, troca e teclado', () => {
       await page.getByRole('button', { name: 'view_timeline Timeline' }).click();
       const celula12 = page.getByTitle(new RegExp(`^${nome} \\| 12/`));
       const celula13 = page.getByTitle(new RegExp(`^${nome} \\| 13/`));
-      // Mesmos cuidados do arrastar() da grade: os avisos CLT flutuantes cobrem células, e a Timeline ainda se
-      // reorganiza enquanto os dados chegam (o arrasto começava numa posição que já não era a célula)
-      const dispensar = page.getByTitle('Dispensar alerta');
-      while (await dispensar.count()) await dispensar.first().click();
-      await celula12.scrollIntoViewIfNeeded();
-      await expect.poll(async () => {
-        const a = await celula13.boundingBox();
-        await page.waitForTimeout(150);
-        const b = await celula13.boundingBox();
-        return !!a && !!b && a.x === b.x && a.y === b.y;
-      }).toBe(true);
-      await celula12.dragTo(celula13);
-      await expect(page.getByRole('dialog')).toContainText(nome);
+      // Testes em paralelo mudam a equipe e a grade desce ou sobe no meio do gesto: sem a confirmação, arrasta de novo
+      await expect(async () => {
+        const dispensar = page.getByTitle('Dispensar alerta');
+        while (await dispensar.count()) await dispensar.first().click({ timeout: 2_000 });
+        await celula12.dragTo(celula13, { timeout: 5_000 });
+        await expect(page.getByRole('dialog')).toContainText(nome, { timeout: 2_000 });
+      }).toPass({ timeout: 40_000 });
       await page.getByRole('button', { name: 'Trocar', exact: true }).click();
       await expect.poll(async () => {
         const salvos = await ajustesSalvos(request, id);

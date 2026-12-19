@@ -210,7 +210,8 @@ test.describe('Criar Usuário no Admin', () => {
     try {
       await page.goto('/');
       await loginPelaTela(page, CONTAS.admin);
-      await page.getByRole('button', { name: /Equipe & Papéis/i }).click();
+      await page.getByRole('button', { name: /Acessar Módulo RH/i }).click();
+    await page.getByRole('button', { name: /Profissionais e Cargos/i }).click();
       await page.getByRole('button', { name: /Criar Usuário/i }).click();
       const dialogo = page.getByRole('dialog', { name: /Criar Usuário/i });
       await dialogo.getByPlaceholder('Nome', { exact: true }).fill('Ab');
@@ -219,8 +220,10 @@ test.describe('Criar Usuário no Admin', () => {
       await dialogo.getByLabel('Usuário de acesso').fill(usuario);
       await dialogo.getByPlaceholder('Cargo (ex.: Massagista)').fill('Teste');
       await dialogo.getByRole('button', { name: 'Cadastrar' }).click();
-      const alerta = page.getByRole('alert').filter({ hasText: 'Informe o nome completo do colaborador.' });
+      // No portal do Supervisor o erro abre por cima do formulário; "Entendi" volta ao cadastro
+      const alerta = page.getByRole('alertdialog').filter({ hasText: 'Informe o nome completo do colaborador.' });
       await expect(alerta).toBeVisible();
+      await alerta.getByRole('button', { name: 'Entendi' }).click();
 
       await dialogo.getByPlaceholder('Nome', { exact: true }).fill(`BancaTeste Cadastro ${sufixo}`);
       await dialogo.getByPlaceholder('E-mail (opcional)').fill(email);

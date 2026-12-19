@@ -11,6 +11,8 @@ Type=simple
 User=kore
 Group=kore
 WorkingDirectory=/var/www/kore-gestao/backend
+# .env: DATABASE_URL (kore_migrator, BYPASSRLS: login e Super Admin), DATABASE_APP_URL (kore_app, NOBYPASSRLS: dados
+# das empresas sob RLS) e JWT_MASTER_SECRET (painel /master). Sessões do WhatsApp em backend/storage/whatsapp/<empresa>
 EnvironmentFile=/var/www/kore-gestao/.env
 ExecStart=/usr/bin/node /var/www/kore-gestao/node_modules/tsx/dist/cli.mjs server.ts
 Restart=always

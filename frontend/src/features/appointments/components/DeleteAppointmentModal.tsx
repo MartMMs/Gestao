@@ -59,7 +59,7 @@ export function DeleteAppointmentModal({ appointmentId, version, onClose, onDele
       open={true}
       title={cancelar ? 'Cancelar este agendamento?' : 'Excluir este agendamento?'}
       description={cancelar
-        ? 'O horário volta a ficar livre na agenda. O cancelamento fica registrado no histórico.'
+        ? 'O horário volta a ficar livre na agenda. O cancelamento fica no histórico e dá para reativá-lo depois pela agenda, se o horário ainda estiver livre.'
         : 'O agendamento será apagado definitivamente da agenda. Esta ação não pode ser desfeita.'}
       confirmLabel={cancelar ? 'Sim, cancelar' : 'Sim, excluir'}
       confirmingLabel={cancelar ? 'Cancelando...' : 'Excluindo...'}

@@ -7,7 +7,7 @@ import {
 } from '@shared/mensagemLembrete';
 
 const CHAVE = ['whatsapp-mensagens'];
-type Configuracao = { mensagens: string[]; pedeConfirmacao?: boolean };
+type Configuracao = { mensagens: string[]; pedeConfirmacao?: boolean; aniversario?: boolean };
 
 // Prévia da pergunta de confirmação. No celular ela chega como enquete de 1 clique (botões fora da API oficial não
 // aparecem em todo aparelho, principalmente no iPhone); digitar 1 ou 2 também vale
@@ -59,9 +59,10 @@ export function MensagensLembreteEditor({ token }: { token: string | null }) {
   const { data } = useQuery<Configuracao>({ queryKey: CHAVE, queryFn: () => fetchApi('/whatsapp/mensagens', token) });
   const [mensagens, setMensagens] = useState<string[]>([]);
   const [pedeConfirmacao, setPedeConfirmacao] = useState(false);
+  const [aniversario, setAniversario] = useState(false);
   const [ativa, setAtiva] = useState(0);
   const campos = useRef<(HTMLTextAreaElement | null)[]>([]);
-  useEffect(() => { if (data) { setMensagens(data.mensagens); setPedeConfirmacao(data.pedeConfirmacao === true); } }, [data]);
+  useEffect(() => { if (data) { setMensagens(data.mensagens); setPedeConfirmacao(data.pedeConfirmacao === true); setAniversario(data.aniversario === true); } }, [data]);
 
   const salvar = useMutation({
     mutationFn: (corpo: Configuracao) => fetchApi('/whatsapp/mensagens', token, { method: 'PUT', body: JSON.stringify(corpo) }),
@@ -107,6 +108,13 @@ export function MensagensLembreteEditor({ token }: { token: string | null }) {
               <span className="block text-xs text-on-surface-variant">Depois do lembrete vai uma enquete de 1 clique ({OPCAO_SIM} / {OPCAO_NAO}); responder digitando 1 ou 2 também vale. Se responder Não, o agendamento mostra "Cliente não pode comparecer" e a recepção, a supervisão e o profissional são avisados. Só funciona com o número conectado por QR code.</span>
             </span>
           </label>
+          <label className="flex items-start gap-3 rounded-xl border border-outline-variant/20 p-3 cursor-pointer">
+            <input type="checkbox" checked={aniversario} onChange={(e) => { salvar.reset(); setAniversario(e.target.checked); }} className="mt-0.5 w-4 h-4 rounded" />
+            <span className="text-sm text-on-surface">
+              <strong>Mandar parabéns no aniversário do cliente</strong>
+              <span className="block text-xs text-on-surface-variant">Uma mensagem por ano, entre 9h e 20h, para quem tem data de nascimento e telefone no cadastro e não pediu para sair dos lembretes. Salve para valer.</span>
+            </span>
+          </label>
           {mensagens.length === 0 && (
             <p className="text-sm text-on-surface-variant">Nenhuma mensagem: vai a mensagem padrão do sistema.</p>
           )}
@@ -131,7 +139,7 @@ export function MensagensLembreteEditor({ token }: { token: string | null }) {
                 + Nova mensagem
               </button>
             )}
-            <button type="button" disabled={!!erro || salvar.isPending} onClick={() => salvar.mutate({ mensagens, pedeConfirmacao })}
+            <button type="button" disabled={!!erro || salvar.isPending} onClick={() => salvar.mutate({ mensagens, pedeConfirmacao, aniversario })}
               className="px-4 py-2 rounded-xl text-sm font-bold bg-primary text-on-primary cursor-pointer disabled:opacity-50">
               {salvar.isPending ? 'Salvando…' : 'Salvar mensagens'}
             </button>

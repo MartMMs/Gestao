@@ -39,6 +39,16 @@ jobs:
           --health-interval 5s
           --health-timeout 5s
           --health-retries 10
+      # Como em produção: sem ele a API usaria a memória local e os limites e travas do Redis não seriam testados
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
     env:
       DATABASE_URL: postgresql://postgres:postgres@localhost:5432/gestao_ci
       # Os testes rodam todos do mesmo IP; limites do totem mais altos só no CI
@@ -54,6 +64,11 @@ jobs:
       LOGIN_MAX_DESAFIOS_POR_MINUTO_IP: '1000'
       # O e2e do relatório financeiro insere atendimentos no passado direto no banco da API
       E2E_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/gestao_ci
+      # A API do CI usa a mesma role da produção: sem privilégio e presa ao RLS (o usuário postgres o ignoraria)
+      DATABASE_APP_URL: postgresql://kore_app:kore_app_ci@localhost:5432/gestao_ci
+      MASTER_EMAIL: master@kore.test
+      TRIAL_MAX_POR_IP_HORA: '1000'
+      TRIAL_MAX_POR_DIA: '1000'
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -69,6 +84,10 @@ jobs:
           echo "::add-mask::$senha"
           echo "JWT_SECRET=$jwt" >> "$GITHUB_ENV"
           echo "E2E_PASSWORD=$senha" >> "$GITHUB_ENV"
+          master=$(openssl rand -hex 16)
+          echo "::add-mask::$master"
+          # Sem MASTER_SENHA, os e2e de multiempresa, trial e suporte seriam pulados em silêncio
+          echo "MASTER_SENHA=$master" >> "$GITHUB_ENV"
           webhook=$(openssl rand -hex 32)
           echo "::add-mask::$webhook"
           # Mesmo segredo na API e no e2e do webhook de pagamento
@@ -76,10 +95,16 @@ jobs:
       - run: npm ci
       - run: npx prisma generate --schema=prisma/schema.prisma
         working-directory: backend
+      - name: Criar a role da aplicação (sem BYPASSRLS)
+        run: psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c "CREATE ROLE kore_app LOGIN PASSWORD 'kore_app_ci' NOSUPERUSER NOBYPASSRLS"
       - run: npx prisma migrate deploy --schema=prisma/schema.prisma
         working-directory: backend
       - run: npx tsx prisma/seed.ci.ts
         working-directory: backend
+      - run: SUPER_ADMIN_SENHA="$MASTER_SENHA" npx tsx scripts/criar-super-admin.ts --email "$MASTER_EMAIL" --nome "Master CI"
+      - name: Isolamento entre empresas (RLS no Postgres real)
+        # Pulado aqui seria um verde falso: sem a variável, falha
+        run: test -n "$E2E_DATABASE_URL" && npm --prefix frontend run test:unit -- tenant.rls
       - run: npx playwright install chromium --with-deps
       - name: Start API and Vite
         run: |

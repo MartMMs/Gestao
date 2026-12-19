@@ -453,7 +453,7 @@ export function SupervisorEscalaTab({ employees, appointments, services, clients
     <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="flex flex-col lg:flex-row gap-6">
       
       {/* Calendário Lateral (Esquerda) */}
-      <div className="w-full lg:w-80 bg-surface-container-lowest p-6 rounded-3xl border border-outline-variant/10 shadow-sm h-fit shrink-0">
+      <div className="w-full lg:w-80 bg-surface-container-lowest p-6 rounded-3xl border border-outline-variant/10 shadow-sm h-fit shrink-0 lg:sticky lg:top-24">
         <div className="flex justify-between items-center mb-6">
            <button onClick={handlePrevMonth} className="p-1.5 hover:bg-surface-container rounded-full text-on-surface-variant transition-colors"><span className="material-symbols-outlined text-[18px]">chevron_left</span></button>
            <h3 className="text-sm font-bold text-primary uppercase tracking-widest">{monthNames[month]} {year}</h3>
@@ -470,12 +470,12 @@ export function SupervisorEscalaTab({ employees, appointments, services, clients
              const isToday = dStr === todayStr;
              const coverage = getDayCoverage(dStr);
              
-             let heatClass = 'bg-surface-container-lowest text-on-surface hover:bg-surface-container';
-             if (coverage.availableCount < coverage.ideal) {
-               heatClass = 'bg-orange-100 text-orange-800 border border-orange-300 hover:bg-orange-200';
-             } else if (coverage.availableCount >= coverage.ideal) {
-               heatClass = 'bg-emerald-100 text-emerald-800 border border-emerald-300 hover:bg-emerald-200';
-             }
+             // Superfície neutra; a cobertura vira um ponto discreto. Dia passado não tem mais cobertura a planejar
+             const isPast = dStr < todayStr;
+             const reduzida = !isPast && coverage.availableCount < coverage.ideal;
+             let heatClass = isPast
+               ? 'text-on-surface-variant/50 hover:bg-surface-container'
+               : 'bg-surface-container-low text-on-surface border border-outline-variant/20 hover:bg-surface-container';
              
              if (isSelected) {
                heatClass = 'bg-primary text-on-primary shadow-md ring-2 ring-primary/30 ring-offset-2 ring-offset-surface-container-lowest font-bold';
@@ -487,13 +487,14 @@ export function SupervisorEscalaTab({ employees, appointments, services, clients
                <div key={`day-${d}`} className="relative group flex items-center justify-center">
                  <button 
                    onClick={() => setReceptionDate(dStr)}
-                   className={`h-8 w-8 rounded-full text-xs transition-all flex items-center justify-center ${heatClass}`}
+                   className={`relative h-8 w-8 rounded-full text-xs transition-all flex items-center justify-center ${heatClass}`}
                  >
                    {d}
+                   {!isSelected && !isPast && <span aria-hidden="true" className={`absolute bottom-0.5 left-1/2 -translate-x-1/2 w-1 h-1 rounded-full ${reduzida ? 'bg-amber-500' : 'bg-emerald-500/70'}`} />}
                  </button>
                  
                  {/* Tooltip Hover nativo CSS */}
-                 <div className="absolute z-50 bottom-full mb-2 hidden group-hover:flex flex-col w-64 p-3 bg-surface-container-highest shadow-2xl rounded-2xl text-sm border border-outline-variant pointer-events-none left-1/2 -translate-x-1/2">
+                 {!isPast && <div className="absolute z-50 bottom-full mb-2 hidden group-hover:flex flex-col w-64 p-3 bg-surface-container-highest shadow-2xl rounded-2xl text-sm border border-outline-variant pointer-events-none left-1/2 -translate-x-1/2">
                     <div className="font-bold text-primary mb-2 flex justify-between items-center border-b border-outline-variant/30 pb-1">
                       <span>Cobertura: {formatarDataBR(dStr)}</span>
                       <span className={`px-2 py-0.5 rounded-full text-[11px] ${coverage.availableCount < coverage.ideal ? 'bg-orange-500/20 text-orange-600' : 'bg-emerald-500/20 text-emerald-600'}`}>
@@ -509,7 +510,7 @@ export function SupervisorEscalaTab({ employees, appointments, services, clients
                       <span className="opacity-80 block pl-2.5 leading-tight">{coverage.folgas.length > 0 ? coverage.folgas.join(' • ') : 'Nenhum'}</span>
                     </div>
                     <div className="absolute left-1/2 -bottom-2 -translate-x-1/2 border-8 border-transparent border-t-surface-container-highest"></div>
-                 </div>
+                 </div>}
                </div>
              );
            })}
@@ -517,11 +518,11 @@ export function SupervisorEscalaTab({ employees, appointments, services, clients
         {/* Legenda discreta das cores do mini calendário */}
         <div className="mt-4 pt-3 border-t border-outline-variant/15 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-[11px] text-on-surface-variant" aria-label="Legenda do calendário">
           <span className="inline-flex items-center gap-1">
-            <span className="w-2.5 h-2.5 rounded-full bg-emerald-200 border border-emerald-400" />
+            <span className="w-1.5 h-1.5 rounded-full bg-emerald-500/70" />
             Cobertura ok
           </span>
           <span className="inline-flex items-center gap-1">
-            <span className="w-2.5 h-2.5 rounded-full bg-orange-200 border border-orange-400" />
+            <span className="w-1.5 h-1.5 rounded-full bg-amber-500" />
             Reduzida
           </span>
           <span className="inline-flex items-center gap-1">
@@ -601,7 +602,7 @@ export function SupervisorEscalaTab({ employees, appointments, services, clients
         <div className="flex flex-col md:flex-row gap-3 mb-6 shrink-0">
           <div className="relative flex-1">
             <span className="material-symbols-outlined absolute left-3 top-1/2 -translate-y-1/2 text-on-surface-variant text-[18px]">search</span>
-            <input type="text" placeholder="Buscar cliente, serviço ou código (AG-...)" aria-label="Buscar cliente, serviço ou código da reserva" value={scheduleSearchTerm} onChange={e => setScheduleSearchTerm(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') abrirPorCodigo(); }} className="w-full pl-10 pr-4 py-2 bg-surface-container-low border border-outline-variant/30 text-sm rounded-xl focus:ring-1 focus:ring-primary text-on-surface" />
+            <input autoComplete="off" type="text" placeholder="Buscar cliente, serviço ou código (AG-...)" aria-label="Buscar cliente, serviço ou código da reserva" value={scheduleSearchTerm} onChange={e => setScheduleSearchTerm(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') abrirPorCodigo(); }} className="w-full pl-10 pr-4 py-2 bg-surface-container-low border border-outline-variant/30 text-sm rounded-xl focus:ring-1 focus:ring-primary text-on-surface" />
           </div>
           <select
             value={professionalFilter}
@@ -672,8 +673,8 @@ export function SupervisorEscalaTab({ employees, appointments, services, clients
           />
         ) : (
         <div className="flex-1 bg-surface-container-lowest border border-outline-variant/20 rounded-2xl overflow-hidden flex flex-col relative shadow-sm h-full group">
-          <button onClick={() => scrollHorizontally('left')} className="absolute left-2 top-1/2 -translate-y-1/2 z-30 w-10 h-10 bg-surface shadow-md rounded-full flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity hover:bg-surface-container border border-outline-variant/20 text-on-surface"><span className="material-symbols-outlined">chevron_left</span></button>
-          <button onClick={() => scrollHorizontally('right')} className="absolute right-2 top-1/2 -translate-y-1/2 z-30 w-10 h-10 bg-surface shadow-md rounded-full flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity hover:bg-surface-container border border-outline-variant/20 text-on-surface"><span className="material-symbols-outlined">chevron_right</span></button>
+          <button type="button" aria-label="Rolar profissionais para a esquerda" onClick={() => scrollHorizontally('left')} className="absolute left-16 top-1/2 -translate-y-1/2 z-30 w-10 h-10 bg-surface shadow-md rounded-full flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity hover:bg-surface-container border border-outline-variant/20 text-on-surface"><span className="material-symbols-outlined">chevron_left</span></button>
+          <button type="button" aria-label="Rolar profissionais para a direita" onClick={() => scrollHorizontally('right')} className="absolute right-2 top-1/2 -translate-y-1/2 z-30 w-10 h-10 bg-surface shadow-md rounded-full flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity hover:bg-surface-container border border-outline-variant/20 text-on-surface"><span className="material-symbols-outlined">chevron_right</span></button>
           <button onClick={scrollToCurrentTime} className="absolute bottom-4 right-4 z-30 bg-primary-container text-on-primary-container px-4 py-2 rounded-full shadow-md font-bold text-xs uppercase tracking-widest flex items-center gap-2 hover:bg-primary/20 transition-all opacity-0 group-hover:opacity-100"><span className="material-symbols-outlined text-[16px]">my_location</span> Agora</button>
 
           {/* Cabeçalho Fixo */}
@@ -801,7 +802,7 @@ export function SupervisorEscalaTab({ employees, appointments, services, clients
       {appointmentToDelete && (
         <DeleteAppointmentModal
           key={appointmentToDelete}
-          appointmentId={appointmentToDelete} version={appointments.find((a) => a.id === appointmentToDelete)?.version} onClose={closeDeleteAppointmentModal} onDeleteAppointment={onDeleteAppointment} setToastMessage={setToastMessage} setErrorMessage={setErrorMessage} modo={ehRecepcao ? 'cancelar' : 'excluir'}
+          appointmentId={appointmentToDelete} version={appointments.find((a) => a.id === appointmentToDelete)?.version} onClose={closeDeleteAppointmentModal} onDeleteAppointment={onDeleteAppointment} setToastMessage={setToastMessage} setErrorMessage={setErrorMessage} modo="cancelar"
         />
       )}
     </motion.div>

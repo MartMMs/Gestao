@@ -73,71 +73,77 @@ test.describe('ficha obrigatória pela tela', () => {
 const abrirEmpresa = async (page: Page) => {
   await page.goto('/');
   await loginPelaTela(page, CONTAS.admin);
-  await page.getByRole('button', { name: /Empresa & Segmento/i }).click();
+  await page.getByRole('button', { name: 'Configurações', exact: true }).click();
+  await page.getByRole('button', { name: 'Regras de atendimento' }).click();
 };
+// Campos que seguem no formulário do Supervisor (nome, slogan e endereço ficaram no /master)
+const comissao = (page: Page) => page.getByRole('checkbox', { name: /Trabalhar com comissão/ });
+const exigencia = (page: Page) => page.locator('input[name="exigenciaHabilidades"]:checked');
+const outraExigencia = (atual: string) => (atual === 'sempre' ? 'apenas_totem' : 'sempre');
 
 test.describe('Empresa não sobrescreve o que foi digitado', () => {
   test.describe.configure({ mode: 'serial' });
 
-  test('edição local + config nova de fora: aviso, texto mantido; "Descartar" carrega a nova', async ({ page, request }) => {
+  test('edição local + config nova de fora: aviso, edição mantida; "Descartar" carrega a nova', async ({ page, request }) => {
     const admin = await authHeaders(request, CONTAS.admin);
     const atual = await (await request.get(`${apiBase()}/empresa/config`, { headers: admin })).json();
+    const exigenciaAtual = atual.exigenciaHabilidades ?? 'sempre';
     try {
       await abrirEmpresa(page);
-      const slogan = page.getByPlaceholder(/Cuidado, excelência/);
-      const endereco = page.getByPlaceholder(/Rua das Flores/);
-      await expect(endereco).toHaveValue(atual.endereco ?? '');
-      await slogan.fill('BancaTeste slogan local');
-      const novo = 'BancaTeste endereco de fora';
-      expect((await request.put(`${apiBase()}/empresa/config`, { headers: admin, data: { endereco: novo } })).status()).toBe(200);
+      await expect(exigencia(page)).toHaveValue(exigenciaAtual);
+      const comissaoAntes = await comissao(page).isChecked();
+      await comissao(page).click();
+      const nova = outraExigencia(exigenciaAtual);
+      expect((await request.put(`${apiBase()}/empresa/config`, { headers: admin, data: { exigenciaHabilidades: nova } })).status()).toBe(200);
       const aviso = page.getByRole('status').filter({ hasText: /alterada em outra tela ou aparelho/ });
       await expect(aviso).toBeVisible({ timeout: 10_000 });
-      await expect(slogan).toHaveValue('BancaTeste slogan local');
-      await expect(endereco).toHaveValue(atual.endereco ?? '');
+      await expect(comissao(page)).toBeChecked({ checked: !comissaoAntes });
+      await expect(exigencia(page)).toHaveValue(exigenciaAtual);
       await aviso.getByRole('button', { name: /Descartar/ }).click();
-      await expect(endereco).toHaveValue(novo);
-      await expect(slogan).toHaveValue(atual.slogan ?? '');
+      await expect(exigencia(page)).toHaveValue(nova);
+      await expect(comissao(page)).toBeChecked({ checked: comissaoAntes });
       await expect(aviso).toHaveCount(0);
     } finally {
-      await request.put(`${apiBase()}/empresa/config`, { headers: admin, data: { endereco: atual.endereco } });
+      await request.put(`${apiBase()}/empresa/config`, { headers: admin, data: { exigenciaHabilidades: exigenciaAtual, usarComissao: atual.usarComissao } });
     }
   });
 
   test('sem edição local, config de fora entra calada', async ({ page, request }) => {
     const admin = await authHeaders(request, CONTAS.admin);
     const atual = await (await request.get(`${apiBase()}/empresa/config`, { headers: admin })).json();
+    const exigenciaAtual = atual.exigenciaHabilidades ?? 'sempre';
     try {
       await abrirEmpresa(page);
-      const endereco = page.getByPlaceholder(/Rua das Flores/);
-      await expect(endereco).toHaveValue(atual.endereco ?? '');
-      const novo = 'BancaTeste endereco calado';
-      expect((await request.put(`${apiBase()}/empresa/config`, { headers: admin, data: { endereco: novo } })).status()).toBe(200);
-      await expect(endereco).toHaveValue(novo, { timeout: 10_000 });
+      await expect(exigencia(page)).toHaveValue(exigenciaAtual);
+      const nova = outraExigencia(exigenciaAtual);
+      expect((await request.put(`${apiBase()}/empresa/config`, { headers: admin, data: { exigenciaHabilidades: nova } })).status()).toBe(200);
+      await expect(exigencia(page)).toHaveValue(nova, { timeout: 10_000 });
       await expect(page.getByText(/alterada em outra tela ou aparelho/)).toHaveCount(0);
     } finally {
-      await request.put(`${apiBase()}/empresa/config`, { headers: admin, data: { endereco: atual.endereco } });
+      await request.put(`${apiBase()}/empresa/config`, { headers: admin, data: { exigenciaHabilidades: exigenciaAtual } });
     }
   });
 
   test('depois de "Salvar" sem mudança, editar e receber config de fora ainda mostra o aviso', async ({ page, request }) => {
     const admin = await authHeaders(request, CONTAS.admin);
     const atual = await (await request.get(`${apiBase()}/empresa/config`, { headers: admin })).json();
+    const exigenciaAtual = atual.exigenciaHabilidades ?? 'sempre';
     try {
       await abrirEmpresa(page);
-      const slogan = page.getByPlaceholder(/Cuidado, excelência/);
-      const endereco = page.getByPlaceholder(/Rua das Flores/);
-      await expect(endereco).toHaveValue(atual.endereco ?? '');
+      await expect(exigencia(page)).toHaveValue(exigenciaAtual);
       const salvo = page.waitForResponse((r) => r.url().endsWith('/api/empresa/config') && r.request().method() === 'PUT');
-      await page.getByRole('button', { name: /Salvar Configurações da Empresa/ }).click();
-      expect((await salvo).status()).toBe(200);
+      await page.getByRole('button', { name: /Salvar regras/ }).click();
+      const resposta = await salvo;
+      expect(resposta.status(), await resposta.text()).toBe(200);
       await page.waitForTimeout(1500);
-      await slogan.fill('BancaTeste digitado depois de salvar');
-      expect((await request.put(`${apiBase()}/empresa/config`, { headers: admin, data: { endereco: 'BancaTeste endereco depois' } })).status()).toBe(200);
+      const comissaoAntes = await comissao(page).isChecked();
+      await comissao(page).click();
+      expect((await request.put(`${apiBase()}/empresa/config`, { headers: admin, data: { exigenciaHabilidades: outraExigencia(exigenciaAtual) } })).status()).toBe(200);
       await page.waitForTimeout(3000);
-      await expect(slogan, 'o que foi digitado foi apagado pela config de fora').toHaveValue('BancaTeste digitado depois de salvar');
+      await expect(comissao(page), 'o que foi editado foi apagado pela config de fora').toBeChecked({ checked: !comissaoAntes });
       await expect(page.getByText(/alterada em outra tela ou aparelho/)).toBeVisible();
     } finally {
-      await request.put(`${apiBase()}/empresa/config`, { headers: admin, data: { endereco: atual.endereco } });
+      await request.put(`${apiBase()}/empresa/config`, { headers: admin, data: { exigenciaHabilidades: exigenciaAtual, usarComissao: atual.usarComissao } });
     }
   });
 });

@@ -19,6 +19,8 @@ CLOUDFLARE_TUNNEL_TOKEN="${CLOUDFLARE_TUNNEL_TOKEN:-}"
 APP=/var/www/kore-gestao
 USUARIO=kore
 BANCO=kore_prod
+ROLE_MIGRADOR=kore_migrator
+ROLE_APP=kore_app
 
 falha() { echo "ERRO: $*" >&2; exit 1; }
 passo() { echo; echo "==> $*"; }
@@ -74,19 +76,39 @@ systemctl enable --now postgresql redis-server
 passo "3/8 Usuário $USUARIO e banco $BANCO"
 id "$USUARIO" >/dev/null 2>&1 || useradd --system --create-home --home-dir "/home/$USUARIO" --shell /usr/sbin/nologin "$USUARIO"
 install -d -o "$USUARIO" -g "$USUARIO" -m 755 "$APP"
+# Duas roles: kore_migrator (dona das tabelas, BYPASSRLS: migrações, login e painel do Super Admin) e kore_app
+# (NOSUPERUSER NOBYPASSRLS: a API das empresas, isolada pelo RLS). Senhas novas só no primeiro setup (sem .env)
 SENHA_BANCO=""
-# Senha nova só no primeiro setup (sem .env): depois, o .env é a fonte e o banco não é tocado
+SENHA_APP=""
+criar_role() { # nome senha atributos
+  local acao=CREATE
+  [ "$(sudo -u postgres psql -tAc "SELECT 1 FROM pg_roles WHERE rolname = '$1'")" = 1 ] && acao=ALTER
+  # Pela entrada padrão, não na linha de comando: a senha não aparece no "ps" (é hexadecimal, sem aspas a escapar)
+  printf "%s ROLE %s WITH LOGIN PASSWORD '%s' %s;\n" "$acao" "$1" "$2" "$3" | sudo -u postgres psql -q -v ON_ERROR_STOP=1 >/dev/null
+}
 if [ ! -f "$APP/.env" ]; then
   SENHA_BANCO="$(openssl rand -hex 32)"
-  acao=CREATE
-  [ "$(sudo -u postgres psql -tAc "SELECT 1 FROM pg_roles WHERE rolname = '$BANCO'")" = 1 ] && acao=ALTER
-  # Pela entrada padrão, não na linha de comando: a senha não aparece no "ps" (é hexadecimal, sem aspas a escapar)
-  printf "%s ROLE %s WITH LOGIN PASSWORD '%s';\n" "$acao" "$BANCO" "$SENHA_BANCO" | sudo -u postgres psql -q -v ON_ERROR_STOP=1 >/dev/null
+  SENHA_APP="$(openssl rand -hex 32)"
+  criar_role "$ROLE_MIGRADOR" "$SENHA_BANCO" "NOSUPERUSER BYPASSRLS"
+  criar_role "$ROLE_APP" "$SENHA_APP" "NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE"
+elif ! grep -q '^DATABASE_APP_URL=' "$APP/.env"; then
+  # Instalação anterior à multiempresa: cria a role da aplicação e acrescenta a URL dela ao .env
+  # A dona antiga das tabelas precisa de BYPASSRLS para as migrações (o RLS é FORCE)
+  dona="$(sed -nE 's|^DATABASE_URL=["'"'"']?postgres(ql)?://([^:@/]+)[:@].*|\2|p' "$APP/.env" | tail -1)"
+  [ -n "$dona" ] || falha "não achei o usuário em DATABASE_URL no $APP/.env (esperado: postgresql://usuario:senha@host/banco)."
+  sudo -u postgres psql -q -v ON_ERROR_STOP=1 -c "ALTER ROLE \"$dona\" BYPASSRLS;" >/dev/null
+  SENHA_APP="$(openssl rand -hex 32)"
+  criar_role "$ROLE_APP" "$SENHA_APP" "NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE"
+  # Por último: é esta linha que faz a próxima execução pular o bloco
+  printf '\nDATABASE_APP_URL="postgresql://%s:%s@127.0.0.1:5432/%s"\n' "$ROLE_APP" "$SENHA_APP" "$BANCO" >> "$APP/.env"
 fi
-# Dona das tabelas: o RLS da multiempresa (FORCE) vale até para ela. BYPASSRLS = migrações e, até a Fase B, a própria API
-sudo -u postgres psql -q -v ON_ERROR_STOP=1 -c "ALTER ROLE \"$BANCO\" BYPASSRLS;" >/dev/null
+# Também na instalação anterior ao painel do Super Admin: sem este segredo a API nova não sobe
+if [ -f "$APP/.env" ] && ! grep -qE '^JWT_MASTER_SECRET="?.{32,}' "$APP/.env"; then
+  sed -i '/^JWT_MASTER_SECRET=/d' "$APP/.env"
+  printf '\nJWT_MASTER_SECRET="%s"\n' "$(openssl rand -hex 32)" >> "$APP/.env"
+fi
 [ "$(sudo -u postgres psql -tAc "SELECT 1 FROM pg_database WHERE datname = '$BANCO'")" = 1 ] \
-  || sudo -u postgres createdb --owner="$BANCO" "$BANCO"
+  || sudo -u postgres createdb --owner="$ROLE_MIGRADOR" "$BANCO"
 
 passo "4/8 Código em $APP (branch $BRANCH) e .env"
 if [ -d "$APP/.git" ]; then
@@ -105,7 +127,9 @@ if [ ! -f "$APP/.env" ]; then
 NODE_ENV=production
 HOST=127.0.0.1
 PORT=3333
-DATABASE_URL="postgresql://${BANCO}:${SENHA_BANCO}@127.0.0.1:5432/${BANCO}"
+DATABASE_URL="postgresql://${ROLE_MIGRADOR}:${SENHA_BANCO}@127.0.0.1:5432/${BANCO}"
+DATABASE_APP_URL="postgresql://${ROLE_APP}:${SENHA_APP}@127.0.0.1:5432/${BANCO}"
+JWT_MASTER_SECRET="$(openssl rand -hex 32)"
 JWT_SECRET="$(openssl rand -hex 32)"
 JWT_EXPIRES_IN=2h
 PAYMENT_WEBHOOK_SECRET="$(openssl rand -hex 32)"
@@ -138,7 +162,24 @@ passo "5/8 Dependências, migrations e build"
 # devDependencies entram (tsx roda a API e o Vite gera o build); NODE_ENV vazio só durante a instalação
 como_kore env -u DATABASE_URL NODE_ENV= npm --prefix "$APP" ci --include=dev
 como_kore npm --prefix "$APP/backend" run prisma:generate
+# Banco que já tem dados: cópia antes de migrar (no primeiro setup ele está vazio)
+if [ -n "$(sudo -u postgres psql -d "$BANCO" -tAc "SELECT to_regclass('public._prisma_migrations')")" ]; then
+  # Do usuário da API: o deploy-producao.sh grava os backups dele na mesma pasta
+  install -d -o "$USUARIO" -g "$USUARIO" -m 700 "$APP/backups"
+  COPIA="$APP/backups/antes-setup-$(date +%Y%m%d-%H%M%S).dump"
+  (umask 077; sudo -u postgres pg_dump --format=custom --no-owner "$BANCO" > "$COPIA") && pg_restore --list "$COPIA" >/dev/null \
+    || falha "o backup antes da migration falhou: nada foi migrado."
+  chown "$USUARIO:$USUARIO" "$COPIA"
+  echo "Backup antes da migration: $COPIA"
+fi
 como_kore env DATABASE_URL="$(ler_env DATABASE_URL)" npm --prefix "$APP/backend" run prisma:deploy
+# A API (kore_app) lê e grava os dados das empresas (sempre sob RLS), nunca a tabela do Super Admin. Repetível
+sudo -u postgres psql -q -v ON_ERROR_STOP=1 -d "$BANCO" >/dev/null <<SQL
+GRANT USAGE ON SCHEMA public TO $ROLE_APP;
+GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO $ROLE_APP;
+GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO $ROLE_APP;
+REVOKE ALL ON "SuperAdmin", "_prisma_migrations" FROM $ROLE_APP;
+SQL
 VARIAVEIS_VITE=()
 for chave in VITE_API_URL VITE_SOCKET_URL VITE_AUTOATENDIMENTO_HOST VITE_TV_HOST VITE_AUTOATENDIMENTO_URL; do
   VARIAVEIS_VITE+=("$chave=$(ler_env "$chave")")

@@ -1,5 +1,6 @@
 import type { CampoPublico, ValorResposta } from '@shared/formularioAnamnese';
 import { getApiUrl } from '../../../config/api';
+import { isAutoatendimentoHost, noCaminho, slugDaUrl } from '../../../config/hosts';
 import { cabecalhoCsrf, carregarTokenCsrf } from '../../../api';
 import {
   Service,
@@ -10,7 +11,12 @@ import {
   Voucher,
 } from '../../../types';
 
-const getBaseUrl = () => `${getApiUrl()}/autoatendimento`;
+// Empresa do totem: a do link (/<slug>) ou, aberto dentro do portal, a de quem está logado (definirEmpresaDoTotem)
+let slugTotem: string | null = isAutoatendimentoHost() || noCaminho('/totem') ? slugDaUrl() : null;
+export const definirEmpresaDoTotem = (slug: string | null) => { slugTotem = slug; };
+export const empresaDoTotem = () => slugTotem;
+const getBaseUrl = () => `${getApiUrl()}/autoatendimento${slugTotem ? `/${slugTotem}` : ''}`;
+export const MENSAGEM_NAO_ENCONTRADA = 'Página não encontrada. Confira o link de agendamento.';
 
 const MENSAGEM_SEM_CONEXAO = 'Sem conexão com o servidor no momento. Verifique a internet do totem ou peça ajuda na recepção.';
 
@@ -31,6 +37,7 @@ export async function fetchFormularioTotem(): Promise<{ campos: CampoPublico[]; 
 
 export async function fetchAutoatendimentoEmpresa(): Promise<ConfiguracaoEmpresa> {
   const res = await fetchTotem(`${getBaseUrl()}/empresa`);
+  if (res.status === 404) throw new Error(MENSAGEM_NAO_ENCONTRADA);
   if (!res.ok) {
     throw new Error('Falha ao carregar dados da empresa.');
   }
@@ -42,7 +49,7 @@ const MUITOS_ACESSOS = 'Muitos acessos agora. Aguarde um minuto e toque em Tenta
 export async function fetchAutoatendimentoConfig(): Promise<AutoatendimentoConfig> {
   const res = await fetchTotem(`${getBaseUrl()}/config`);
   if (!res.ok) {
-    throw new Error(res.status === 429 ? MUITOS_ACESSOS : 'Falha ao carregar configurações de autoatendimento.');
+    throw new Error(res.status === 429 ? MUITOS_ACESSOS : res.status === 404 ? MENSAGEM_NAO_ENCONTRADA : 'Falha ao carregar configurações de autoatendimento.');
   }
   return res.json();
 }
@@ -71,7 +78,7 @@ export async function updateAutoatendimentoConfig(
 export async function fetchAutoatendimentoServicos(): Promise<Service[]> {
   const res = await fetchTotem(`${getBaseUrl()}/servicos`);
   if (!res.ok) {
-    throw new Error(res.status === 429 ? MUITOS_ACESSOS : 'Falha ao carregar catálogo de serviços.');
+    throw new Error(res.status === 429 ? MUITOS_ACESSOS : res.status === 404 ? MENSAGEM_NAO_ENCONTRADA : 'Falha ao carregar catálogo de serviços.');
   }
   return res.json();
 }

@@ -2,20 +2,23 @@ import { test, expect } from '@playwright/test';
 import { CONTAS, apagarClienteDeTeste, apiBase, authHeaders } from './credenciais';
 
 /**
- * Regras de permissão e LGPD da 16ª banca: nome da empresa só o admin muda; o pedido de não receber lembretes no
+ * Regras de permissão e LGPD da 16ª banca: nome da empresa só a gestão (supervisor) muda; o pedido de não receber lembretes no
  * WhatsApp é gravado pela recepção (e pela supervisão) e ignorado para o profissional.
  */
 
 const sufixo = () => Array.from({ length: 6 }, () => String.fromCharCode(97 + Math.floor(Math.random() * 26))).join('');
 
-test('nome da empresa: supervisor não muda (403); reenviar o mesmo nome passa para supervisor e admin', async ({ request }) => {
+test('nome da empresa: recepção não muda (403); reenviar o mesmo nome passa para supervisor e admin legado', async ({ request }) => {
   const supervisor = await authHeaders(request, CONTAS.supervisor);
   const admin = await authHeaders(request, CONTAS.admin);
+  const recepcao = await authHeaders(request, CONTAS.recepcao);
   const atual = (await (await request.get(`${apiBase()}/empresa/config`)).json()) as { nomeEmpresa: string };
 
-  const tentativa = await request.put(`${apiBase()}/empresa/config`, { headers: supervisor, data: { nomeEmpresa: `${atual.nomeEmpresa} Outra` } });
+  const tentativa = await request.put(`${apiBase()}/empresa/config`, { headers: recepcao, data: { nomeEmpresa: `${atual.nomeEmpresa} Outra` } });
   expect(tentativa.status(), await tentativa.text()).toBe(403);
-  expect((await tentativa.json()).erro).toContain('Apenas o administrador');
+  // Segmento é do /master: a empresa não troca
+  const segmento = await request.put(`${apiBase()}/empresa/config`, { headers: supervisor, data: { segmento: 'clinica_saude_outro' } });
+  expect(segmento.status(), await segmento.text()).toBe(403);
 
   for (const headers of [supervisor, admin]) {
     const mesmo = await request.put(`${apiBase()}/empresa/config`, { headers, data: { nomeEmpresa: atual.nomeEmpresa } });
@@ -25,10 +28,10 @@ test('nome da empresa: supervisor não muda (403); reenviar o mesmo nome passa p
   expect(depois.nomeEmpresa).toBe(atual.nomeEmpresa);
 });
 
-test('cor do sistema: supervisor não muda (403); formato inválido é recusado (400)', async ({ request }) => {
-  const supervisor = await authHeaders(request, CONTAS.supervisor);
+test('cor do sistema: recepção não muda (403); formato inválido é recusado (400)', async ({ request }) => {
+  const recepcao = await authHeaders(request, CONTAS.recepcao);
   const admin = await authHeaders(request, CONTAS.admin);
-  const outra = await request.put(`${apiBase()}/empresa/config`, { headers: supervisor, data: { corTemaPrimaria: '#123456' } });
+  const outra = await request.put(`${apiBase()}/empresa/config`, { headers: recepcao, data: { corTemaPrimaria: '#123456' } });
   expect(outra.status(), await outra.text()).toBe(403);
   const invalida = await request.put(`${apiBase()}/empresa/config`, { headers: admin, data: { corTemaPrimaria: 'red; background:url(x)' } });
   expect(invalida.status(), await invalida.text()).toBe(400);
@@ -64,9 +67,9 @@ test('opt-out do WhatsApp: recepção marca e desmarca; o profissional não cons
   }
 });
 
-test('mensagens do lembrete: só o admin salva; chave errada é recusada; a confirmação 1/2 é gravada', async ({ request }) => {
-  const admin = await authHeaders(request, CONTAS.admin);
-  const supervisor = await authHeaders(request, CONTAS.supervisor);
+test('mensagens do lembrete: só a gestão salva; chave errada é recusada; a confirmação 1/2 é gravada', async ({ request }) => {
+  const admin = await authHeaders(request, CONTAS.supervisor);
+  const supervisor = await authHeaders(request, CONTAS.recepcao);
   const antes = (await (await request.get(`${apiBase()}/whatsapp/mensagens`, { headers: admin })).json()) as { mensagens: string[]; pedeConfirmacao: boolean };
   try {
     expect((await request.put(`${apiBase()}/whatsapp/mensagens`, { headers: supervisor, data: { mensagens: ['Oi {nome}'] } })).status()).toBe(403);

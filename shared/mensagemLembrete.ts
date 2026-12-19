@@ -71,6 +71,11 @@ export const TEXTO_CONFIRMACAO = `\n\n*${TITULO_CONFIRMACAO}*\nToque numa opçã
 export const RESPOSTA_SIM = 'Obrigado! Seu horário está confirmado. Até lá!';
 export const RESPOSTA_NAO = 'Tudo bem, avisamos a equipe. Para remarcar, fale com a recepção.';
 
+// Opt-out (LGPD): vai no fim de todo lembrete; "PARAR" ou "SAIR" tira o cliente dos lembretes daquela empresa
+export const RODAPE_SAIR = '\n\n_Responda PARAR para não receber lembretes._';
+export const RESPOSTA_SAIR = 'Pronto, você não vai mais receber lembretes por aqui. Para voltar, fale com a recepção.';
+export const pedeParaSair = (texto: unknown) => typeof texto === 'string' && ['parar', 'sair'].includes(texto.replace(/\s+/g, '').toLowerCase());
+
 /** Resposta do cliente ao lembrete: 'sim', 'nao' ou null (qualquer outra mensagem é ignorada) */
 export const interpretarResposta = (texto: unknown): 'sim' | 'nao' | null => {
   if (typeof texto !== 'string') return null;

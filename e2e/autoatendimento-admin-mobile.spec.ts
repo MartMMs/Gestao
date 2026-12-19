@@ -26,8 +26,8 @@ test.describe('Autoatendimento - Modo Admin, Agendamento Sem Pagamento & Mobile'
     await page.screenshot({ path: test.info().outputPath('09_admin_autoatendimento_config.png') });
 
 
-    // Supervisor vê a cobrança em texto, sem poder alterá-la (decisão do administrador)
-    await expect(page.getByText(/alterado só pelo administrador/i)).toBeVisible();
+    // Supervisor é a gestão máxima do cliente: a cobrança é editável, sem o aviso "só pelo administrador"
+    await expect(page.getByText(/alterado só pelo administrador/i)).toHaveCount(0);
 
     // Salva as demais configurações (botão único unificado)
     await page.getByRole('button', { name: /Salvar Configurações/i }).click();

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { preencherMensagem, trechosMensagem, validarMensagensLembrete } from '@shared/mensagemLembrete';
+import { RODAPE_SAIR, pedeParaSair, preencherMensagem, trechosMensagem, validarMensagensLembrete } from '@shared/mensagemLembrete';
 
 describe('mensagem de lembrete', () => {
   it('reconhece chaves sem ligar para acento e maiúscula', () => {
@@ -59,5 +59,13 @@ describe('declaração do totem', () => {
   it('lê a linha no formato que o totem grava', () => {
     expect(declaracaoDoTotem(`${PREFIXO_TOTEM}2026-11-10]: Alergia a amendoim`)).toBe('2026-11-10: Alergia a amendoim');
     expect(declaracaoDoTotem('texto comum')).toBe('texto comum');
+  });
+});
+
+describe('opt-out do lembrete (PARAR/SAIR)', () => {
+  it('aceita PARAR e SAIR em qualquer caixa e com espaços; o resto não', () => {
+    for (const t of ['PARAR', 'parar', ' Sair ', 'S A I R', 'Parar\n']) expect(pedeParaSair(t)).toBe(true);
+    for (const t of ['parar de vir', 'sair cedo', '1', '', null]) expect(pedeParaSair(t)).toBe(false);
+    expect(RODAPE_SAIR).toContain('Responda PARAR para não receber lembretes.');
   });
 });

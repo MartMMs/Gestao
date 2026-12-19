@@ -1,5 +1,7 @@
 import { test, expect, type APIRequestContext, type Page, type Locator } from '@playwright/test';
+import { PrismaClient } from '@prisma/client';
 import { codigoReserva } from '../shared/codigoReserva';
+import { versaoConsentimentoValida } from '../shared/consentimento';
 import { CONTAS, apagarClienteDeTeste, apiBase, authHeaders, diaFuturo, loginPelaTela, nomeClienteTeste, reservarHorarioNoTotem } from './credenciais';
 
 // Formulário de anamnese configurável (Personalizar formulário). Global: muda as perguntas do totem para todos os
@@ -167,8 +169,11 @@ test.describe('Formulário de anamnese configurável', () => {
 
     await page.locator('input[placeholder*="Mariana" i]').fill(nomeCliente);
     await page.locator('input[placeholder*="98765" i]').fill('(11) 96543-2109');
-    await page.getByRole('checkbox', { name: /Autorizo .* a usar meus dados pessoais/i }).check();
     const avancar = page.getByRole('button', { name: /Ir para Pagamento|Revisar e Confirmar/i });
+    // LGPD art. 11: sem a caixa de consentimento a ficha não segue
+    await avancar.click();
+    await expect(page.getByText('Para continuar, marque a autorização de uso dos seus dados.')).toBeVisible();
+    await page.getByRole('checkbox', { name: /Autorizo .* a usar meus dados pessoais/i }).check();
     await avancar.click();
     await expect(page.getByRole('alert').filter({ hasText: `Responda: ${OBRIGATORIA}` })).toBeVisible();
 
@@ -179,6 +184,17 @@ test.describe('Formulário de anamnese configurável', () => {
     await avancar.click();
     await page.getByRole('button', { name: /Confirmar Agendamento/i }).click();
     await expect(page.getByRole('heading', { name: /Seu Horário Está Garantido/i })).toBeVisible({ timeout: 20_000 });
+    // A ficha do totem guarda a prova do consentimento (data e versão do texto aceito)
+    if (process.env.E2E_DATABASE_URL) {
+      const banco = new PrismaClient({ datasourceUrl: process.env.E2E_DATABASE_URL });
+      try {
+        const ficha = await banco.fichaPreenchida.findFirst({ where: { canal: 'totem', cliente: { nome: nomeCliente } }, orderBy: { preenchidoEm: 'desc' } });
+        expect(versaoConsentimentoValida(ficha?.consentimentoVersao)).toBe(true);
+        expect(Date.now() - (ficha?.consentimentoAceitoEm?.getTime() ?? 0)).toBeLessThan(10 * 60_000);
+      } finally {
+        await banco.$disconnect();
+      }
+    }
   });
 
   test('cenário 3: ficha da equipe sem perguntas repetidas, campo do profissional, alerta no perfil clínico e no atendimento; legado recolhido', async ({ page, request }) => {

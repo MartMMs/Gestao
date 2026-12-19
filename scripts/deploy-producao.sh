@@ -100,17 +100,20 @@ passo "1/6 Conferindo o ambiente"
 [ -f .env ] || falha ".env não encontrado na raiz do projeto."
 # Um deploy anterior trocou os arquivos e não confirmou: o .anterior é a última versão boa e não pode ser apagado
 [ ! -f .deploy-pendente ] || falha "o deploy anterior ($(cat .deploy-pendente)) não terminou: node_modules.anterior e frontend/dist.anterior guardam a última versão boa. Confira a API; se ela está ok, apague .deploy-pendente e rode de novo; senão, siga o roteiro de volta."
-sudo -n true 2>/dev/null || falha "sudo pede senha: rode 'sudo -v' antes ou libere 'systemctl * $SERVICO_API' no sudoers."
-for chave in NODE_ENV DATABASE_URL CORS_ORIGINS REDIS_URL VITE_API_URL; do
+sudo -n -l systemctl stop "$SERVICO_API" >/dev/null 2>&1 || falha "sudo pede senha: rode 'sudo -v' antes ou libere 'systemctl * $SERVICO_API' no sudoers."
+for chave in NODE_ENV DATABASE_URL DATABASE_APP_URL JWT_MASTER_SECRET CORS_ORIGINS REDIS_URL VITE_API_URL; do
   printf -v "$chave" '%s' "$(ler_env "$chave")"
 done
 export NODE_ENV CORS_ORIGINS REDIS_URL VITE_API_URL   # DATABASE_URL só vai para quem precisa (migration)
 [ "$NODE_ENV" = "production" ] || falha "NODE_ENV=production precisa estar no .env (hoje: '${NODE_ENV:-vazio}')."
 [ -n "$DATABASE_URL" ] || falha "DATABASE_URL não definida no .env."
+# A API nova recusa subir sem estas duas: conferir antes de pará-la
+[ -n "$DATABASE_APP_URL" ] || falha "DATABASE_APP_URL não definida no .env (role kore_app, sem BYPASSRLS). Rode sudo ./scripts/setup-vps.sh ou crie a role como no README (Multiempresa)."
+[ "${#JWT_MASTER_SECRET}" -ge 32 ] || falha "JWT_MASTER_SECRET precisa de 32+ caracteres no .env (gere com: openssl rand -hex 32)."
 [ -n "$CORS_ORIGINS" ] || falha "CORS_ORIGINS não definida (ex.: https://agendar.suaempresa.com,https://painel.suaempresa.com)."
 [ -n "$REDIS_URL" ] || falha "REDIS_URL não definida."
 case "$VITE_API_URL" in /api|https://*) ;; *) falha "VITE_API_URL deve ser /api (atrás do nginx) ou https://..., hoje: '${VITE_API_URL:-vazio}'." ;; esac
-for programa in pg_dump pg_restore curl node tar git; do command -v "$programa" >/dev/null || falha "$programa não instalado."; done
+for programa in psql pg_dump pg_restore curl node tar git; do command -v "$programa" >/dev/null || falha "$programa não instalado."; done
 VERSAO_NOVA="$(git rev-parse --short=12 HEAD)"
 # Versão que estava no ar: a do último deploy ok; no primeiro deploy, a gravada para o /health ou o commit antes do pull
 if [ -f .versao-publicada ]; then VERSAO_ANTERIOR="$(cat .versao-publicada)"
@@ -133,7 +136,16 @@ partes="$(node -e '
 ' "$DATABASE_URL" 2>/dev/null)" || falha "DATABASE_URL inválida (precisa de host e nome do banco)."
 eval "$partes"
 # Mesmo que o operador já tenha DATABASE_URL/PG* exportadas no shell, elas não seguem para o npm ci nem para o build
-export -n DATABASE_URL PGHOST PGPORT PGUSER PGPASSWORD PGDATABASE 2>/dev/null || true
+export -n DATABASE_URL DATABASE_APP_URL JWT_MASTER_SECRET PGHOST PGPORT PGUSER PGPASSWORD PGDATABASE 2>/dev/null || true
+
+# A role da aplicação precisa existir e respeitar o RLS: a API nova confere isso ao subir e ficaria parada
+role_app="$(node -e 'process.stdout.write(decodeURIComponent(new URL(process.argv[1]).username).replace(/\x27/g, ""))' "$DATABASE_APP_URL" 2>/dev/null)" || falha "DATABASE_APP_URL inválida."
+situacao="$(PGHOST="$PGHOST" PGPORT="$PGPORT" PGUSER="$PGUSER" PGPASSWORD="$PGPASSWORD" PGDATABASE="$PGDATABASE" psql -tAc "SELECT rolsuper OR rolbypassrls FROM pg_roles WHERE rolname = '$role_app'")" || falha "não consegui conferir a role da aplicação no banco."
+[ "$situacao" = f ] || falha "a role '$role_app' (DATABASE_APP_URL) não existe ou ignora o RLS. Rode sudo ./scripts/setup-vps.sh."
+
+# E o contrário para a role de sistema (login e Super Admin): sem BYPASSRLS ninguém entraria
+sistema="$(PGHOST="$PGHOST" PGPORT="$PGPORT" PGUSER="$PGUSER" PGPASSWORD="$PGPASSWORD" PGDATABASE="$PGDATABASE" psql -tAc "SELECT rolsuper OR rolbypassrls FROM pg_roles WHERE rolname = current_user")" || falha "não consegui conferir a role de DATABASE_URL no banco."
+[ "$sistema" = t ] || falha "a role '$PGUSER' (DATABASE_URL) precisa de BYPASSRLS. Como postgres: ALTER ROLE \"$PGUSER\" BYPASSRLS;"
 
 passo "2/6 Backup do banco antes de qualquer mudança"
 mkdir -p "$PASTA_BACKUP"

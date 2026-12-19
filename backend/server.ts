@@ -3,12 +3,20 @@ import { config, validarConfigProducao } from './env';
 import express, { Request, Response, NextFunction } from 'express';
 import cors, { type CorsOptions } from 'cors';
 import http from 'http';
+import { randomUUID } from 'crypto';
 import { execFileSync } from 'child_process';
 import { existsSync, readFileSync } from 'fs';
 import { Server } from 'socket.io';
 import { createRouter } from './routes';
 import { createAutoatendimentoRouter } from './routes/autoatendimentoRoutes';
-import { prisma } from './db';
+import type { Prisma } from '@prisma/client';
+import { erroDaRoleDaAplicacao, erroDaRoleDeSistema, prisma, prismaSistema } from './db';
+import { contexto, definirEmpresa, naEmpresa } from './lib/contexto';
+import { EMPRESA_PADRAO_ID, EMPRESA_PADRAO_SLUG } from './lib/tenant';
+import { empresaPublicaPorSlug, slugValido } from './services/tenantService';
+import { localizarParaServir } from './lib/uploads';
+import { createMasterRouter } from './routes/masterRoutes';
+import { createContaRouter, createPublicoRouter } from './routes/publicoRoutes';
 import { getJwtSecret } from './auth';
 import { configurarSocket, criarEventos } from './lib/eventos';
 import { hostDaRequisicao, responderErro } from './lib/http';
@@ -25,6 +33,10 @@ try {
   getJwtSecret();
   const errosConfig = validarConfigProducao();
   if (errosConfig.length > 0) throw new Error(errosConfig.join(' '));
+  if (config.producao) {
+    const erroRole = await erroDaRoleDaAplicacao() ?? await erroDaRoleDeSistema();
+    if (erroRole) throw new Error(erroRole);
+  }
 } catch (error) {
   console.error(`🚨 ${(error as Error).message}`);
   process.exit(1);
@@ -71,6 +83,21 @@ if (config.trustProxy !== undefined) app.set('trust proxy', config.trustProxy);
 
 // Cabeçalhos de segurança da API (só JSON: nada aqui deve ser embutido em iframe nem interpretado como página)
 app.disable('x-powered-by');
+// Código curto por requisição: vai no cabeçalho X-Request-Id, na mensagem de erro 500 e no log, para achar a linha
+// exata quando o cliente relata uma falha. Loga só 5xx e lentas (>2 s) para não poluir; caminho sem query (LGPD)
+app.use((req, res, next) => {
+  const id = randomUUID().slice(0, 8);
+  const inicio = Date.now();
+  res.locals.requestId = id;
+  res.setHeader('X-Request-Id', id);
+  res.on('finish', () => {
+    const ms = Date.now() - inicio;
+    if (res.statusCode < 500 && ms < 2000) return;
+    const empresa = (res.locals.contexto as { empresaId: string | null } | undefined)?.empresaId ?? '-';
+    console[res.statusCode >= 500 ? 'error' : 'warn'](`[REQ ${id}] ${req.method} ${req.path} -> ${res.statusCode} em ${ms} ms (empresa ${empresa})`);
+  });
+  next();
+});
 app.use((_req, res, next) => {
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('X-Frame-Options', 'DENY');
@@ -117,6 +144,43 @@ app.get(['/health', '/api/health'], async (_req, res) => {
   }
 });
 
+// Empresa da requisição (depois do corpo lido: o contexto acompanha só o que roda a partir daqui). Começa na padrão;
+// a autenticação troca pela do usuário logado e o /api/autoatendimento/<slug>/... pela do link
+app.use((_req, res, next) => {
+  const store = { empresaId: EMPRESA_PADRAO_ID as string | null };
+  res.locals.contexto = store; // o log de requisição lê a empresa final (o 'finish' roda fora deste contexto)
+  contexto.run(store, next);
+});
+// Imagens da tela de login (capa e logo): nome gerado por nós, tipo pela extensão gravada, nunca interpretadas como página
+app.get('/api/uploads/empresas/:empresaId/:arquivo', (req, res) => {
+  const achado = localizarParaServir(req.params.empresaId, req.params.arquivo);
+  if (!achado) return res.status(404).end();
+  res.set({
+    'Content-Type': achado.mime, 'Content-Disposition': 'inline', 'X-Content-Type-Options': 'nosniff',
+    'Content-Security-Policy': "default-src 'none'", 'Cache-Control': 'public, max-age=86400',
+  });
+  res.sendFile(achado.arquivo, (erro) => { if (erro && !res.headersSent) res.status(404).end(); });
+});
+app.use('/api/master', createMasterRouter(eventos));
+// Página /kore (planos e teste grátis) e aceite dos Termos pelo proprietário
+app.use('/api/publico', createPublicoRouter());
+app.use('/api', createContaRouter());
+// Totem: /api/autoatendimento/<slug>/... ou sem slug (empresa padrão). Empresa inexistente, suspensa ou sem o
+// módulo de autoatendimento: 404 igual para todos (não revela se a empresa existe)
+app.use('/api/autoatendimento', async (req, res, next) => {
+  try {
+    const primeiro = req.path.split('/')[1] ?? '';
+    const temSlug = slugValido(primeiro);
+    const empresa = await empresaPublicaPorSlug(temSlug ? primeiro : EMPRESA_PADRAO_SLUG);
+    // O webhook do gateway não é do totem de uma empresa: segue sem slug na empresa padrão
+    if (!empresa && !(req.path === '/webhook-pagamento')) return res.status(404).json({ erro: 'Página não encontrada.' });
+    if (temSlug) req.url = req.url.slice(primeiro.length + 1) || '/';
+    if (empresa) definirEmpresa(empresa.id);
+    next();
+  } catch (erro) {
+    next(erro);
+  }
+});
 app.use('/api', createRouter(eventos));
 app.use('/api/autoatendimento', createAutoatendimentoRouter(eventos));
 
@@ -129,7 +193,22 @@ app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
 // - reservas do totem sem confirmação de pagamento no prazo são canceladas e o horário volta para a grade;
 // - agendamentos antigos que nunca foram concluídos viram "no_show" (o histórico é preservado).
 const diasLimpeza = config.limpezaAgendamentosDias;
-const manutencaoAgenda = async () => {
+// Tarefas em segundo plano: uma passada por empresa ativa (cada uma no próprio contexto, com RLS)
+const empresasAtivas = (filtro: Prisma.EmpresaWhereInput = {}) => prismaSistema.empresa
+  .findMany({
+    // Mesma regra do login: trial vencido conta como suspensa (sem lembretes nem manutenção)
+    where: { OR: [{ status: 'ativa' }, { status: 'trial', OR: [{ trialAte: null }, { trialAte: { gt: new Date() } }] }], ...filtro },
+    select: { id: true },
+  })
+  .then((lista) => lista.map((e) => e.id));
+const emCadaEmpresa = (tarefa: () => Promise<void>, filtro?: Prisma.EmpresaWhereInput) => async () => {
+  try {
+    for (const id of await empresasAtivas(filtro)) await naEmpresa(id, tarefa);
+  } catch (error) {
+    console.error('🚨 Erro ao listar empresas para a tarefa:', redactSensitiveData(error));
+  }
+};
+const manutencaoDaEmpresa = async () => {
   try {
     const expirados = await prisma.agendamento.updateMany({
       where: { statusPagamento: 'aguardando_pagamento', status: 'scheduled', lockExpiresAt: { lt: new Date() } },
@@ -153,16 +232,46 @@ const manutencaoAgenda = async () => {
     console.error('🚨 Erro na manutenção da agenda:', redactSensitiveData(error));
   }
 };
+const manutencaoAgenda = emCadaEmpresa(manutencaoDaEmpresa);
 setInterval(manutencaoAgenda, 5 * 60 * 1000);
 
 // Lembrete de 24h por WhatsApp: pelo número conectado por QR code (aba Totem, Autoatendimento & WhatsApp do admin)
 // ou, sem ele, pelo WHATSAPP_WEBHOOK_URL. Regras em services/lembretesWhatsapp.ts
-const rodadaDeLembretes = criarJobLembretes(() => (whatsappQr.ativo ? whatsappQr : whatsapp));
+// Uma rodada por empresa, em paralelo: os envios pelo QR esperam 30–90 s entre mensagens e uma empresa com muitos
+// lembretes não pode atrasar as outras. Cada uma tem o próprio "rodando" (a anterior dela ainda enviando = pula)
+const lembretesPorEmpresa = new Map<string, () => Promise<void>>();
+const rodadaDeLembretes = async () => {
+  try {
+    await chavesAntigasAdotadas;
+    const ids = await empresasAtivas({ moduloWhatsapp: true });
+    await Promise.allSettled(ids.map(async (id, i) => {
+      // Entradas espaçadas: todas consultando no mesmo instante esgotariam as conexões do banco
+      await new Promise((r) => setTimeout(r, i * 200));
+      if (!lembretesPorEmpresa.has(id)) lembretesPorEmpresa.set(id, criarJobLembretes(() => (whatsappQr.ativo ? whatsappQr : whatsapp)));
+      return naEmpresa(id, lembretesPorEmpresa.get(id)!);
+    }));
+  } catch (error) {
+    console.error('🚨 Erro ao listar empresas para os lembretes:', redactSensitiveData(error));
+  }
+};
 setInterval(rodadaDeLembretes, 10 * 60 * 1000);
+// Os lembretes esperam: com o Redis fora na subida, a primeira rodada reenviaria o que já foi
+const adotarChavesAntigas = async (): Promise<void> => {
+  try {
+    const n = await redisService.adotarChavesAntigas(EMPRESA_PADRAO_ID, ['lembrete-24h:', 'wa-confirmacao:', 'wa-enquete:', 'wa-lid:']);
+    if (n) console.log(`[REDIS] ${n} chave(s) do WhatsApp de antes da multiempresa passaram para a empresa padrão.`);
+  } catch (erro) {
+    if (!config.producao) return; // sem Redis em desenvolvimento, vale a memória local
+    console.error('[REDIS] Chaves antigas do WhatsApp ainda não adotadas; nova tentativa em 30 s:', erro instanceof Error ? erro.message : 'erro desconhecido');
+    await new Promise((r) => setTimeout(r, 30_000));
+    return adotarChavesAntigas();
+  }
+};
+const chavesAntigasAdotadas = adotarChavesAntigas();
 // Primeira rodada 1 min depois de subir (tempo de o QR reconectar), sem esperar os primeiros 10 min
 setTimeout(rodadaDeLembretes, 60 * 1000);
 aoReceberMensagemWhatsapp(tratarMensagemRecebida(eventos));
-void retomarWhatsappQr().catch((erro) => console.error('[WHATSAPP] Não foi possível retomar a sessão do QR code:', erro instanceof Error ? erro.message : 'erro desconhecido'));
+void empresasAtivas({ moduloWhatsapp: true }).then(retomarWhatsappQr).catch((erro) => console.error('[WHATSAPP] Não foi possível retomar a sessão do QR code:', erro instanceof Error ? erro.message : 'erro desconhecido'));
 
 // Porta definida no .env (padrão 3333)
 const PORT = config.porta;

@@ -14,7 +14,7 @@ const CAMPO = 'mt-1 w-full h-11 px-3 bg-surface-container-low border border-outl
 export function NovoClienteModal({ onClose, setToastMessage }: { onClose: () => void; setToastMessage?: (msg: string | null) => void }) {
   const { token } = useAuth();
   const { mutateAsync: criar, isPending } = useCreateClient(token);
-  const [form, setForm] = useState({ nome: '', telefone: '', cpf: '', email: '' });
+  const [form, setForm] = useState({ nome: '', telefone: '', cpf: '', email: '', dataNascimento: '' });
   const [naoReceberWhatsapp, setNaoReceberWhatsapp] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
   const { data: empresa } = useCompanyConfig(token);
@@ -75,6 +75,10 @@ export function NovoClienteModal({ onClose, setToastMessage }: { onClose: () => 
       <label className="block text-xs font-bold text-on-surface-variant">
         E-mail <span className="font-normal">(opcional)</span>
         <input type="email" maxLength={120} value={form.email} onChange={alterar('email')} className={CAMPO} />
+      </label>
+      <label className="block text-xs font-bold text-on-surface-variant">
+        Data de nascimento <span className="font-normal">(opcional)</span>
+        <input type="date" max={new Date().toISOString().slice(0, 10)} value={form.dataNascimento} onChange={alterar('dataNascimento')} className={CAMPO} />
       </label>
       <label className="flex items-center gap-2 text-sm text-on-surface">
         <input type="checkbox" checked={naoReceberWhatsapp} onChange={(e) => setNaoReceberWhatsapp(e.target.checked)} className="w-4 h-4 rounded" />

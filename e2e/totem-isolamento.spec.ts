@@ -26,8 +26,8 @@ test.describe('Isolamento do totem', () => {
   for (const caminho of ['/', '/login', '/rh', '/admin', '/painel', '/qualquer-coisa']) {
     test(`host do totem em ${caminho}: abre o autoatendimento, sem login nem link para o painel`, async ({ page, baseURL }) => {
       await page.goto(`${hostDoTotem(baseURL!)}${caminho}`);
-      // Tela inicial do autoatendimento (catálogo), nunca a tela de login
-      await expect(page.getByText(/Carregando Totem|Escolha|Serviço|Bem-vindo/i).first()).toBeVisible({ timeout: 20_000 });
+      // Catálogo do autoatendimento (ou, num caminho que vira slug de empresa inexistente, o 404 do totem), nunca o login
+      await expect(page.getByText(/Carregando Totem|Agendamento online|Escolha|Serviço|Bem-vindo|Página não encontrada/i).first()).toBeVisible({ timeout: 20_000 });
       await expect(page).toHaveURL(new RegExp(`${caminho.replace('/', '\\/')}$`)); // sem redirecionar para /login
       await semCaminhoParaOPainel(page);
     });

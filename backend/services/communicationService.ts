@@ -2,7 +2,9 @@ import { formatarDataBR } from '../../shared/datasBR';
 
 import { codigoReserva } from '../../shared/codigoReserva';
 import { mascararTelefone } from '../lib/privacidade';
+import { idEmpresa } from '../lib/contexto';
 import { getEmpresaConfig } from './configService';
+import { metaDaEmpresa } from './tenantService';
 import { config as ambiente } from '../env';
 import { criarWhatsappHttp, criarWhatsappLog } from './whatsapp';
 
@@ -83,6 +85,8 @@ class CommunicationService {
 
   // Confirmação da reserva do totem. Os lembretes de 24h saem pelo job (enviarLembretes), para todos os agendamentos
   async enviarConfirmacao(voucher: VoucherData): Promise<void> {
+    // Sai pelo número da plataforma: empresa sem o módulo (ex.: teste grátis) não manda mensagem em nome dele
+    if (!(await metaDaEmpresa(idEmpresa()))?.moduloWhatsapp) return;
     // Nome da clínica configurado (nunca uma marca fixa no código)
     const empresa = (await getEmpresaConfig()).nomeEmpresa;
     const aguardandoPagamento = voucher.statusPagamento === 'aguardando_pagamento';

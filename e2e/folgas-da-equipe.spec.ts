@@ -1,5 +1,6 @@
 import { test, expect, type APIRequestContext, type Page } from '@playwright/test';
 import { apiBase, authHeaders, CONTAS, loginPelaTela } from './credenciais';
+import { feriadosEntre } from '../shared/feriadosBR';
 
 /**
  * Aba "Folgas da equipe" do Módulo RH: trocar a folga para outro dia de trabalho da mesma semana grava na API; se o
@@ -19,7 +20,8 @@ const segundaDe = (iso: string) => somar(iso, -((new Date(`${iso}T12:00:00Z`).ge
 const escolherSemana = () => {
   for (let n = 2; n < 8; n += 1) {
     const segunda = somar(segundaDe(hoje), n * 7);
-    if (segunda.slice(0, 7) === somar(segunda, 6).slice(0, 7)) return { segunda, semanasAFrente: n };
+    // Semana sem feriado: feriado não aparece como opção de folga (ex.: Natal na sexta da semana escolhida)
+    if (segunda.slice(0, 7) === somar(segunda, 6).slice(0, 7) && !feriadosEntre(segunda, somar(segunda, 6)).length) return { segunda, semanasAFrente: n };
   }
   throw new Error('sem semana livre');
 };

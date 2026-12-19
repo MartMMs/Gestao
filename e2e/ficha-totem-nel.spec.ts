@@ -8,8 +8,9 @@ type ClienteApi = { id: string; nome: string; observacao: string | null; temAnam
 test('totem: NEL no texto de saúde não pode virar ficha da equipe', async ({ page, request }) => {
   test.setTimeout(120_000);
   const nome = nomeClienteTeste('Totem NEL');
-  const servicos = await (await request.get(`${apiBase()}/autoatendimento/servicos`)).json() as { id: string; duracao?: number }[];
-  const servicoId = [...servicos].sort((a, b) => (a.duracao ?? 60) - (b.duracao ?? 60))[0].id;
+  const servicos = await (await request.get(`${apiBase()}/autoatendimento/servicos`)).json() as { id: string; duracao?: number; minPessoas?: number }[];
+  // Só serviço individual: os de grupo pedem acompanhantes, que este teste não envia
+  const servicoId = servicos.filter((s) => (s.minPessoas ?? 1) === 1).sort((a, b) => (a.duracao ?? 60) - (b.duracao ?? 60))[0].id;
   let data = ''; let horario = '';
   for (let k = 0; k < 8 && !horario; k++) {
     data = new Date(Date.now() + (30 + Math.floor(Math.random() * 30)) * 86_400_000).toISOString().slice(0, 10);

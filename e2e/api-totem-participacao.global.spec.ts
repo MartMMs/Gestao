@@ -144,11 +144,15 @@ test.describe.serial('API — totem: participação, salas, identificação e an
   });
 
   test('capacidade da sala: capacidade 2 aceita 2 reservas no mesmo horário e recusa a 3ª', async ({ request }) => {
-    // O seed tem 2 profissionais: um 3º temporário garante que a 3ª reserva só esbarra na sala
-    const s = sufixo();
-    const extra = await request.post(`${api}/colaboradores`, { headers: admin, data: { nome: `Terceira Sala ${s}`, email: `sala.${s}@teste.com`, senha: `Provisoria!${s}9`, especialidade: 'Massagem', tipoEscala: '6x1' } });
-    expect(extra.status(), await extra.text()).toBe(201);
-    const extraId = (await extra.json()).id as string;
+    // O seed tem 2 profissionais, que outro teste pode ter ocupado no dia sorteado: 3 temporários garantem que a 3ª
+    // reserva só esbarra na sala
+    const extras: string[] = [];
+    for (let n = 0; n < 3; n++) {
+      const s = sufixo();
+      const extra = await request.post(`${api}/colaboradores`, { headers: admin, data: { nome: `Terceira Sala ${s}`, email: `sala.${s}@teste.com`, senha: `Provisoria!${s}9`, especialidade: 'Massagem', tipoEscala: '6x1' } });
+      expect(extra.status(), await extra.text()).toBe(201);
+      extras.push((await extra.json()).id as string);
+    }
     await prisma.sala.updateMany({ where: { ativa: true }, data: { ativa: false } });
     try {
       const sala = await prisma.sala.create({ data: { nome: `E2E Sala Dupla ${sufixo()}`, capacidade: 2 } });
@@ -169,7 +173,7 @@ test.describe.serial('API — totem: participação, salas, identificação e an
       expect(slot.motivoIndisponibilidade).toBe('Todas as salas ocupadas no horário');
     } finally {
       await prisma.sala.updateMany({ where: { id: { in: salasAtivas } }, data: { ativa: true } });
-      await request.delete(`${api}/colaboradores/${extraId}`, { headers: admin });
+      for (const id of extras) await request.delete(`${api}/colaboradores/${id}`, { headers: admin });
     }
   });
 

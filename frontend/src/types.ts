@@ -36,6 +36,17 @@ export interface ConfiguracaoEmpresa {
   modoSolo?: boolean;
   meuHorario?: HorarioDoDia[];
   almocosDoDia?: AlmocoDoDia[];
+  // Agendamento online: antecedência mínima (min) e se o último encaixe pode terminar depois do fechamento
+  antecedenciaMinimaMinutos?: number;
+  permitirPassarFechamento?: boolean;
+  // Tela de login da empresa (públicos)
+  loginCapaModo?: 'padrao_kore' | 'preset' | 'imagem_custom' | 'sem_imagem';
+  loginCapaUrl?: string | null;
+  loginTitulo?: string | null;
+  loginSubtitulo?: string | null;
+  logoUrl?: string | null;
+  // Só com sessão: módulos do plano da empresa
+  modulos?: { autoatendimento: boolean; whatsapp: boolean; anamnese: boolean; rh: boolean };
   atualizadoEm?: string;
   // Só na config pública: a API tem provedor de WhatsApp para a confirmação da reserva
   whatsappAtivo?: boolean;
@@ -52,6 +63,8 @@ export interface Bloqueio {
 
 export interface Employee {
   id: string;
+  // Empresa da sessão (link de agendamento /<slug>); só na conta logada
+  empresaSlug?: string;
   name: string;
   email: string;
   // Login sem e-mail; contas antigas podem não ter
@@ -167,6 +180,8 @@ export interface Client {
   observacao?: string;
   // LGPD: pediu para não receber lembretes no WhatsApp
   naoReceberWhatsapp?: boolean;
+  // ISO vindo da API (só dia/mês importam); null para quem não cadastra clientes
+  dataNascimento?: string | null;
   /** Só para admin/supervisão: totem recusa (sem dizer o motivo) reservas com o telefone deste cadastro */
   bloqueadoAutoatendimento?: boolean;
   alergias?: string[];

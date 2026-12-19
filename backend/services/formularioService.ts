@@ -1,3 +1,4 @@
+import { idEmpresa } from '../lib/contexto';
 import type { Prisma, CampoFormulario as CampoDb } from '@prisma/client';
 import { prisma } from '../db';
 import { transacaoComTravas, travarChave, travarChaveCompartilhada } from '../lib/transacao';
@@ -29,13 +30,13 @@ export const listarCampos = async (): Promise<{ campos: CampoFormulario[]; versa
   if (config.formularioVersao === 0) {
     await transacaoComTravas(async (tx) => {
       await travarChave(tx, TRAVA_FORMULARIO);
-      const atual = await tx.configuracaoEmpresa.findUnique({ where: { id: 'default' }, select: { formularioVersao: true, segmento: true } });
+      const atual = await tx.configuracaoEmpresa.findUnique({ where: { empresaId: idEmpresa() }, select: { formularioVersao: true, segmento: true } });
       if (!atual || atual.formularioVersao !== 0) return;
       await tx.campoFormulario.createMany({
         data: presetDoSegmento(atual.segmento).map((c, ordem) => ({ ...c, ordem, versao: 1 })),
         skipDuplicates: true,
       });
-      await tx.configuracaoEmpresa.update({ where: { id: 'default' }, data: { formularioVersao: 1 } });
+      await tx.configuracaoEmpresa.update({ where: { empresaId: idEmpresa() }, data: { formularioVersao: 1 } });
     });
   }
   // Segmento junto: a tela de gestão não precisa ler a configuração de novo
@@ -45,7 +46,7 @@ export const listarCampos = async (): Promise<{ campos: CampoFormulario[]; versa
 export const lerCampos = async (db: Db) => {
   const [campos, config] = await Promise.all([
     db.campoFormulario.findMany({ orderBy: [{ ativa: 'desc' }, { ordem: 'asc' }, { criadoEm: 'asc' }] }),
-    db.configuracaoEmpresa.findUnique({ where: { id: 'default' }, select: { formularioVersao: true } }),
+    db.configuracaoEmpresa.findUnique({ where: { empresaId: idEmpresa() }, select: { formularioVersao: true } }),
   ]);
   return { campos: campos.map(paraCampo), versao: config?.formularioVersao ?? 0 };
 };
@@ -60,10 +61,12 @@ type CanalGravado = 'totem' | 'recepcao' | 'profissional';
 export const criarFicha = async (tx: Prisma.TransactionClient, f: {
   clienteId: string; canal: CanalGravado; itens: ItemFicha[]; versao: number;
   autorId?: string | null; agendamentoId?: string; vinculadaAoCliente?: boolean;
+  // Totem/link público: prova do consentimento do cliente (LGPD art. 11), já conferida em lerClienteTotem
+  consentimento?: { em: Date; versao: string };
 }) => {
   // Compartilhada: gravações de ficha não esperam umas pelas outras, só pelo PUT/modelo do formulário (exclusivos)
   await travarChaveCompartilhada(tx, TRAVA_FORMULARIO);
-  const atual = await tx.configuracaoEmpresa.findUnique({ where: { id: 'default' }, select: { formularioVersao: true } });
+  const atual = await tx.configuracaoEmpresa.findUnique({ where: { empresaId: idEmpresa() }, select: { formularioVersao: true } });
   if ((atual?.formularioVersao ?? 0) !== f.versao) throw new HttpError(409, MENSAGEM_PERGUNTAS_MUDARAM, CODIGO_CONFIG_DESATUALIZADA);
   return tx.fichaPreenchida.create({
     data: {
@@ -71,6 +74,7 @@ export const criarFicha = async (tx: Prisma.TransactionClient, f: {
       // Recepção grava as perguntas do totem/ambos: o snapshot segue as regras de visibilidade do totem
       snapshot: montarSnapshot(f.itens, f.versao, f.canal === 'profissional' ? 'profissional' : 'totem'),
       alertas: alertasDe(f.itens), preenchidoPorId: f.autorId ?? null,
+      consentimentoAceitoEm: f.consentimento?.em ?? null, consentimentoVersao: f.consentimento?.versao ?? null,
     },
   });
 };

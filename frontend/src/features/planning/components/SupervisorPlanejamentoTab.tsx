@@ -566,7 +566,7 @@ export function SupervisorPlanejamentoTab(props: SupervisorPlanejamentoTabProps)
                 <div className="flex flex-col sm:flex-row gap-2.5 flex-1 min-w-0">
                   <div className="relative flex-1 min-w-0 sm:max-w-sm">
                     <span className="material-symbols-outlined text-[16px] text-on-surface-variant/70 absolute left-3 top-1/2 -translate-y-1/2" aria-hidden="true">search</span>
-                    <input
+                    <input autoComplete="off"
                       type="text"
                       aria-label="Buscar funcionário"
                       value={employeeSearchTerm}

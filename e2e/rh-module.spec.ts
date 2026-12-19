@@ -54,7 +54,7 @@ const abrirMesQueVem = async (page: Page, nome: string) => {
 };
 
 test.describe('Módulo de RH: permissões por função', () => {
-  test('só a supervisão edita a escala; admin, recepção e profissional não têm o módulo', async ({ browser, request }) => {
+  test('só a supervisão (e o admin legado, que abre como supervisor) edita a escala; recepção e profissional não têm o módulo', async ({ browser, request }) => {
     const supervisor = await novaSessao(browser, CONTAS.supervisor);
     const admin = await novaSessao(browser, CONTAS.admin);
     const recepcao = await novaSessao(browser, CONTAS.recepcao);
@@ -77,7 +77,9 @@ test.describe('Módulo de RH: permissões por função', () => {
       await expect(supervisor.page.getByRole('button', { name: /Filtros/i })).toBeVisible();
       await expect(supervisor.page.getByRole('button', { name: /Ações/i })).toBeVisible();
 
-      for (const { page } of [admin, recepcao, profissional]) {
+      // `admin` legado abre a mesma visão do Supervisor
+      await expect(admin.page.getByRole('button', { name: /Acessar Módulo RH/i })).toBeVisible();
+      for (const { page } of [recepcao, profissional]) {
         await expect(page.getByRole('button', { name: /Acessar Módulo RH/i })).toHaveCount(0);
         await expect(page.getByRole('button', { name: '+ Nova Escala' })).toHaveCount(0);
       }

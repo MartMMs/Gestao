@@ -4,12 +4,18 @@ import { COOKIE_SESSAO, lerCookie } from './cookies';
 import { hostDaRequisicao } from './http';
 import { ESCOPOS_PUBLICOS, type EscopoMudanca } from '../../shared/escopos';
 import { EVENTO_CLIENTE_AUSENTE, type AvisoAusencia } from '../../shared/eventosSocket';
+import { empresaAtual } from './contexto';
+import { EMPRESA_PADRAO_SLUG } from './tenant';
+import { empresaPublicaPorSlug } from '../services/tenantService';
 
 // Sala dos dispositivos logados (equipe). Totens e TVs conectam sem token e só recebem avisos públicos.
-const SALA_EQUIPE = 'equipe';
+// Toda sala é de uma empresa: nenhum evento sai para outra (nem para o totem/TV de outra)
+const salaEmpresa = (empresaId: string) => `empresa:${empresaId}`;
+const salaEquipe = (empresaId: string) => `empresa:${empresaId}:equipe`;
+const salaPublica = (empresaId: string) => `empresa:${empresaId}:publico`;
 const salaUsuario = (usuarioId: string) => `usuario:${usuarioId}`;
 const salaSessao = (jti: string) => `sessao:${jti}`;
-const salaPapel = (papel: string) => `papel:${papel}`;
+const salaPapel = (empresaId: string, papel: string) => `empresa:${empresaId}:papel:${papel}`;
 
 /**
  * Autentica as conexões do socket. Token é opcional (o totem é público), mas se for enviado precisa ser válido.
@@ -22,18 +28,30 @@ export const configurarSocket = (io: Server, origemPermitida: (origem: string | 
     const tokenExplicito = socket.handshake.auth?.token;
     const tokenCookie = tokenExplicito ? null : lerCookie(socket.handshake.headers.cookie, COOKIE_SESSAO);
     const hostDaApi = hostDaRequisicao(socket.handshake.headers.host);
-    if (tokenCookie && !origemPermitida(socket.handshake.headers.origin, hostDaApi)) return next();
+    // Sem sessão (totem/TV): só avisos vazios da empresa do link (slug) ou da padrão; slug inexistente não entra em sala
+    const entrarPublico = async () => {
+      const slug = socket.handshake.auth?.slug ?? socket.handshake.query?.slug;
+      const empresa = await empresaPublicaPorSlug(typeof slug === 'string' && slug ? slug : EMPRESA_PADRAO_SLUG).catch(() => null);
+      if (empresa) await socket.join(salaPublica(empresa.id));
+      next();
+    };
+    // Site e API no mesmo endereço (produção): o navegador não manda Origin no GET que abre o polling. Sem Origin só passa
+    // esse GET: todo WebSocket de navegador manda Origin, e outro site não consegue ler o sid da resposta do polling
+    const { origin: origem, 'sec-fetch-site': site } = socket.handshake.headers;
+    const origemOk = origem ? origemPermitida(origem, hostDaApi)
+      : socket.conn.transport.name === 'polling' && site !== 'cross-site' && site !== 'same-site';
+    if (tokenCookie && !origemOk) return entrarPublico();
     const token = tokenExplicito || tokenCookie;
-    if (token === undefined || token === null || token === '') return next();
+    if (token === undefined || token === null || token === '') return entrarPublico();
     try {
       const usuario = typeof token === 'string' ? await validarSessao(token) : null;
       if (!usuario) return next(new Error('Sessão expirada. Faça login novamente.'));
       // Senha provisória: conecta como público (sem a sala da equipe) até a pessoa trocar a senha
-      if (usuario.trocarSenha) return next();
+      if (usuario.trocarSenha || usuario.empresaSuspensa) return next();
       socket.data.usuario = usuario;
       // Salas por sessão e por usuário: logout, troca de senha e desativação derrubam o socket na hora
       const dados = dadosDoToken(token as string);
-      const salas = [SALA_EQUIPE, salaUsuario(usuario.id), salaPapel(usuario.papel), ...(dados?.jti ? [salaSessao(dados.jti)] : [])];
+      const salas = [salaEmpresa(usuario.empresaId), salaEquipe(usuario.empresaId), salaUsuario(usuario.id), salaPapel(usuario.empresaId, usuario.papel), ...(dados?.jti ? [salaSessao(dados.jti)] : [])];
       await socket.join(salas);
       // O socket não sobrevive ao token: cai quando ele expira
       if (dados?.exp) {
@@ -52,26 +70,26 @@ export const configurarSocket = (io: Server, origemPermitida: (origem: string | 
  * Único ponto de emissão de eventos em tempo real. Os eventos públicos não carregam nada que a API pública
  * já não exponha; detalhes da agenda vão só para a equipe.
  */
+// Empresa do contexto da requisição/tarefa. Sem empresa, nada é emitido (fail-closed)
+const naEmpresaAtual = (fn: (empresaId: string) => void) => { const id = empresaAtual(); if (id) fn(id); };
+
 export const criarEventos = (io: Server) => ({
-  // Algo mudou: os dispositivos recarregam pela API (o evento não carrega dados).
-  // A equipe recebe quais listas mudaram. Conexões sem login recebem um aviso vazio só quando mudam
-  // agendamentos ou serviços (ESCOPOS_PUBLICOS); mudanças só de escala ou de clientes não chegam a elas.
-  notificarMudanca: (escopos?: readonly EscopoMudanca[]) => {
-    io.to(SALA_EQUIPE).emit('db_updated', escopos ? { escopos } : {});
+  notificarMudanca: (escopos?: readonly EscopoMudanca[]) => naEmpresaAtual((id) => {
+    io.to(salaEquipe(id)).emit('db_updated', escopos ? { escopos } : {});
     if (!escopos || escopos.some((escopo) => ESCOPOS_PUBLICOS.includes(escopo))) {
-      io.except(SALA_EQUIPE).emit('db_updated', {});
+      io.to(salaPublica(id)).emit('db_updated', {});
     }
-  },
-  emitirConfigEmpresa: (config: unknown) => io.emit('empresa:config_atualizada', config),
-  emitirConfigAutoatendimento: (config: unknown) => io.emit('autoatendimento:config_atualizada', config),
-  avisarEquipe: (evento: string, dados: unknown) => io.to(SALA_EQUIPE).emit(evento, dados),
-  // Cliente avisou pelo WhatsApp que não vem: recepção, supervisão e o profissional do atendimento. Admin nunca
-  // (regra do produto: o aviso é operacional e não deve poluir a tela da administração)
-  avisarAusencia: (aviso: AvisoAusencia) => io
-    .to([salaPapel('receptionist'), salaPapel('supervisor'), salaUsuario(aviso.colaboradorId)])
-    .except(salaPapel('admin'))
-    .emit(EVENTO_CLIENTE_AUSENTE, aviso),
-  // Logout: derruba os sockets daquela sessão
+  }),
+  emitirConfigEmpresa: (config: unknown) => naEmpresaAtual((id) => { io.to([salaEmpresa(id), salaPublica(id)]).emit('empresa:config_atualizada', config); }),
+  emitirConfigAutoatendimento: (config: unknown) => naEmpresaAtual((id) => { io.to([salaEmpresa(id), salaPublica(id)]).emit('autoatendimento:config_atualizada', config); }),
+  avisarEquipe: (evento: string, dados: unknown) => naEmpresaAtual((id) => { io.to(salaEquipe(id)).emit(evento, dados); }),
+  avisarAusencia: (aviso: AvisoAusencia) => naEmpresaAtual((id) => {
+    io.to([salaPapel(id, 'receptionist'), salaPapel(id, 'supervisor'), salaUsuario(aviso.colaboradorId)])
+      .except(salaPapel(id, 'admin'))
+      .emit(EVENTO_CLIENTE_AUSENTE, aviso);
+  }),
+  /** Super Admin suspendeu a empresa: derruba as conexões da equipe dela na hora */
+  encerrarEmpresa: (empresaId: string) => io.in(salaEmpresa(empresaId)).disconnectSockets(true),
   encerrarSessao: (jti: string) => io.in(salaSessao(jti)).disconnectSockets(true),
   // Troca de senha/e-mail ou desativação: derruba todos os sockets do usuário
   encerrarSessoesDoUsuario: (usuarioId: string) => io.in(salaUsuario(usuarioId)).disconnectSockets(true),

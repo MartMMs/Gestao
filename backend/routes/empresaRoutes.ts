@@ -1,11 +1,17 @@
-import { Router, type Request, type Response } from 'express';
+import { calcularResumoPlano } from '../services/planoService';
+import { idEmpresa } from '../lib/contexto';
+import express, { Router, type NextFunction, type Request, type Response } from 'express';
 import { EXIGENCIAS_HABILIDADE } from '../services/agendaService';
 import { Prisma } from '@prisma/client';
 import bcrypt from 'bcryptjs';
 import crypto from 'node:crypto';
-import { prisma } from '../db';
+import { prisma, prismaSistema } from '../db';
+import { definirEmpresa, naEmpresa } from '../lib/contexto';
+import { empresaSuspensa, mensagemSuspensa, metaDaEmpresa, metaPorSlug, slugDaEmpresaUnica } from '../services/tenantService';
+import { LIMITE_UPLOAD_BYTES } from '../lib/uploads';
+import type { TelaLoginEmpresa } from '../../shared/loginAparencia';
 import { config } from '../env';
-import { assinarToken, avisoTentativasSenha, dadosDoToken, getUsuario, revogarToken, senhaAtualConfere, tokenCsrfDaSessao, usuarioEhAdmin, verificarSupervisorToken, verificarToken, verificarTokenSenhaProvisoria, violaCsrf, type Papel } from '../auth';
+import { assinarToken, avisoTentativasSenha, dadosDoToken, getUsuario, revogarToken, senhaAtualConfere, tokenCsrfDaSessao, validarSessao, verificarSupervisorToken, verificarToken, verificarTokenSenhaProvisoria, violaCsrf, type Papel } from '../auth';
 import { redisService } from '../services/redisService';
 import { empresaPublica, getEmpresaConfig } from '../services/configService';
 import { obterFeriadosNacionais } from '../../shared/feriadosBR';
@@ -15,7 +21,7 @@ import { CODIGO_CONFIG_DESATUALIZADA, CODIGO_FORA_DO_HORARIO, CODIGO_MODO_SOLO_E
 import { responderErro, ipDoCliente } from '../lib/http';
 import { registrarAuditoria } from '../lib/auditoria';
 import { provaValida, type DesafioLogin } from '../../shared/provaDeTrabalho';
-import { CODIGO_CONFERINDO, CODIGO_CSRF, CODIGO_DESAFIO_NECESSARIO, CODIGO_ESPERA } from '../../shared/codigosErro';
+import { CODIGO_CONFERINDO, CODIGO_CSRF, CODIGO_DESAFIO_NECESSARIO, CODIGO_EMPRESA_SUSPENSA, CODIGO_ESPERA } from '../../shared/codigosErro';
 import { INVALIDAR_SESSOES, PAPEIS_ATENDIMENTO, validarSenha } from '../lib/usuarios';
 import { apagarCookieSessao, gravarCookieSessao, tokenDaRequisicao } from '../lib/cookies';
 import type { Eventos } from '../lib/eventos';
@@ -93,6 +99,19 @@ const CAMPO_ISCA = 'campo_controle';
 
 // Hash de uma senha aleatória, usado só para igualar o tempo do login inexistente
 const HASH_FICTICIO = bcrypt.hashSync(crypto.randomBytes(16).toString('hex'), 10);
+
+// Upload de imagem: corpo cru até 2 MB (o tipo é conferido pelos bytes em lib/uploads, não pelo Content-Type)
+const lerCorpoCru = express.raw({ type: () => true, limit: LIMITE_UPLOAD_BYTES });
+export const receberImagem = (req: Request, res: Response, next: NextFunction) =>
+  lerCorpoCru(req, res, (erro?: unknown) => {
+    if ((erro as { type?: string } | undefined)?.type === 'entity.too.large') return res.status(413).json({ erro: 'A imagem passa de 2 MB.' });
+    if (erro) return res.status(400).json({ erro: 'Não foi possível ler a imagem.' });
+    next();
+  });
+
+// Perfil/identidade e Modo Solo: só o /master altera (a rota da empresa responde 403 se mudarem)
+const CAMPOS_SO_DO_MASTER = ['nomeEmpresa', 'slogan', 'icone', 'segmento', 'termoAtendimento', 'termoProfissional', 'termoEspaco', 'termoServico', 'corTemaPrimaria', 'modoSolo'] as const;
+const CODIGO_SO_PELO_MASTER = 'SO_PELO_MASTER';
 
 const CAMPOS_EMPRESA = [
   'nomeEmpresa', 'segmento', 'slogan', 'icone', 'termoAtendimento', 'termoProfissional',
@@ -203,6 +222,10 @@ const validarConfigEmpresa = (body: Record<string, unknown>): { erro: string; da
   if (typeof dados.corTemaPrimaria === 'string' && !/^#[0-9a-fA-F]{6}$/.test(dados.corTemaPrimaria)) {
     return { erro: 'A cor do tema deve estar no formato #RRGGBB.' };
   }
+  // Vai para os lembretes e para a Política de Privacidade (0800 e fixo valem; letras não)
+  if (typeof dados.telefoneContato === 'string' && !/^(?=(?:\D*\d){8})[\d\s()+./-]{8,30}$/.test(dados.telefoneContato)) {
+    return { erro: 'Informe um telefone de contato válido, com DDD.' };
+  }
   if (typeof dados.emailContato === 'string' && !EMAIL_REGEX.test(dados.emailContato)) {
     return { erro: 'Informe um e-mail de contato válido.' };
   }
@@ -240,7 +263,8 @@ export function createEmpresaRouter(eventos: Eventos) {
       const limiteIp = await redisService.rateLimit(chaveIp, MAX_TENTATIVAS_IP, JANELA_LOGIN_SEGUNDOS);
       if (!limiteIp.allowed) return res.status(429).json({ erro: 'Muitas tentativas de login. Aguarde 15 minutos e tente novamente.' });
 
-      const usuario = await prisma.colaborador.findFirst({
+      // Antes de saber a empresa: cliente de sistema (e-mail e usuário são únicos na plataforma)
+      const usuario = await prismaSistema.colaborador.findFirst({
         where: { ...(porEmail ? { email: { equals: login, mode: 'insensitive' as const } } : { usuario: login }), ativo: true },
         omit: { senha: false, versaoToken: false },
       });
@@ -344,13 +368,19 @@ export function createEmpresaRouter(eventos: Eventos) {
         redisService.devolverTentativa(chaveIp),
       ]);
 
+      // Senha certa, empresa suspensa (ou trial vencido): não entra, e diz por quê (quem errou a senha não chega aqui)
+      const meta = await metaDaEmpresa(usuario.empresaId);
+      if (!meta || empresaSuspensa(meta)) {
+        return res.status(403).json({ erro: mensagemSuspensa(meta), code: CODIGO_EMPRESA_SUSPENSA });
+      }
+      definirEmpresa(usuario.empresaId);
       const { senha: _hash, versaoToken: _versao, ...usuarioPublico } = usuario;
       const token = assinarToken({ id: usuario.id, papel: usuario.papel as Papel }, usuario.versaoToken, config.jwtExpiraEmSegundos);
       gravarCookieSessao(res, token);
       const expiraEm = Date.now() + config.jwtExpiraEmSegundos * 1000;
       // O navegador usa só o cookie HttpOnly; o token no corpo é entregue apenas a quem pede (scripts e testes de API)
       const querToken = req.headers['x-auth-mode'] === 'token';
-      res.json({ usuario: usuarioPublico, expiraEm, csrf: tokenCsrfDaSessao(token), ...(querToken ? { token } : {}) });
+      res.json({ usuario: { ...usuarioPublico, empresaSlug: meta.slug }, expiraEm, csrf: tokenCsrfDaSessao(token), ...(querToken ? { token } : {}) });
     } catch (error) {
       responderErro(res, error, 'Erro interno no servidor');
     }
@@ -360,7 +390,8 @@ export function createEmpresaRouter(eventos: Eventos) {
   // devolve uma sessão nova, para a pessoa seguir sem entrar de novo
   router.post('/minha-senha', verificarTokenSenhaProvisoria, async (req, res) => {
     try {
-      const id = getUsuario(req)!.id;
+      const { id, suporte } = getUsuario(req)!;
+      if (suporte) return res.status(403).json({ erro: 'O suporte não troca a senha de quem usa o painel.' });
       const senhaAtual = typeof req.body?.senhaAtual === 'string' ? req.body.senhaAtual : '';
       const novaSenha = typeof req.body?.senha === 'string' ? req.body.senha : '';
       const erroSenha = validarSenha(novaSenha);
@@ -438,10 +469,44 @@ export function createEmpresaRouter(eventos: Eventos) {
     res.json(feriados);
   });
 
-  // Configurações gerais da empresa (leitura pública: usadas na tela de login e no totem)
-  router.get('/empresa/config', async (_req, res) => {
+  // Tela de login: /login/<slug> (ou o último slug salvo no aparelho) mostra a marca daquela empresa; sem slug, a da
+  // empresa única da instalação, ou nada (login da Kore). Pública: só nome, textos, imagens e se o totem existe
+  router.get('/empresa/login-tela', async (req, res) => {
     try {
-      res.json(empresaPublica(await getEmpresaConfig()));
+      const pedido = typeof req.query.slug === 'string' ? req.query.slug.trim().toLowerCase() : '';
+      const slug = pedido || await slugDaEmpresaUnica();
+      // WhatsApp do suporte: o dono que esqueceu a senha não tem a quem pedir dentro da empresa
+      const suporte = config.whatsappSuporte || null;
+      if (!slug) return res.json({ empresa: null, suporte });
+      const meta = await metaPorSlug(slug);
+      // Inexistente ou suspensa: 404 igual (não revela se a empresa existe)
+      if (!meta || empresaSuspensa(meta)) return res.status(404).json({ erro: 'Empresa não encontrada.' });
+      const c = await naEmpresa(meta.id, () => getEmpresaConfig());
+      const empresa: TelaLoginEmpresa = {
+        slug: meta.slug, nome: c.loginTitulo || c.nomeEmpresa, subtitulo: c.loginSubtitulo ?? c.slogan ?? null, logoUrl: c.logoUrl ?? null,
+        capaModo: c.loginCapaModo as TelaLoginEmpresa['capaModo'], capaUrl: c.loginCapaUrl ?? null, totem: meta.moduloAutoatendimento,
+      };
+      res.json({ empresa, suporte });
+    } catch (error) {
+      responderErro(res, error, 'Falha ao carregar a tela de login.');
+    }
+  });
+
+  // Configurações gerais da empresa (leitura pública: usadas na tela de login e no totem)
+  router.get('/empresa/config', async (req, res) => {
+    try {
+      // Pública (tela de login: empresa padrão). Com sessão válida, é a config da empresa de quem está logado
+      const { token } = tokenDaRequisicao(req);
+      const sessao = token ? await validarSessao(token) : null;
+      if (sessao && !sessao.empresaSuspensa) definirEmpresa(sessao.empresaId);
+      // Módulos do plano só para quem está logado (a tela esconde as abas fora do plano); nada disso na rota pública
+      const modulos = sessao?.meta && !sessao.empresaSuspensa ? {
+        autoatendimento: sessao.meta.moduloAutoatendimento, whatsapp: sessao.meta.moduloWhatsapp, anamnese: sessao.meta.moduloAnamnese, rh: sessao.meta.moduloRh,
+      } : undefined;
+      const publica: Partial<ReturnType<typeof empresaPublica>> = empresaPublica(await getEmpresaConfig());
+      // Sem sessão: se a empresa usa comissão é assunto interno (a tela de login não precisa)
+      if (!modulos) delete publica.usarComissao;
+      res.json({ ...publica, ...(modulos ? { modulos } : {}) });
     } catch (error) {
       responderErro(res, error, 'Falha ao buscar configurações da empresa');
     }
@@ -453,7 +518,6 @@ export function createEmpresaRouter(eventos: Eventos) {
     try {
       const validacao = validarConfigEmpresa(body);
       if (!validacao.dados) return res.status(400).json({ erro: validacao.erro });
-      // Ligar/desligar comissão muda o líquido dos relatórios: decisão do administrador
       const atual = await getEmpresaConfig();
       // Horário confere com o que já está gravado (mudar só o fechamento não pode deixar o limite depois dele)
       const d = validacao.dados;
@@ -466,6 +530,10 @@ export function createEmpresaRouter(eventos: Eventos) {
       };
       const erroHorario = validarFuncionamento(semanal);
       if (erroHorario) return res.status(400).json({ erro: erroHorario });
+      // Identidade da empresa e Modo Solo são do /master (Super Admin): a empresa não troca. Reenviar o valor atual passa
+      if (CAMPOS_SO_DO_MASTER.some((c) => d[c] !== undefined && JSON.stringify(d[c]) !== JSON.stringify((atual as Record<string, unknown>)[c]))) {
+        return res.status(403).json({ erro: 'Nome, identidade, segmento, terminologia e Modo Solo são definidos pelo suporte da plataforma.', code: CODIGO_SO_PELO_MASTER });
+      }
       // Modo solo: o Meu Horário e o almoço do dia entram no horário que a agenda e o totem passam a aceitar
       const novoHorario = (d.modoSolo ?? atual.modoSolo)
         ? comMeuHorario(semanal, d.meuHorario ?? lerSemana(atual.meuHorario), d.almocosDoDia ?? lerAlmocos(atual.almocosDoDia))
@@ -512,16 +580,6 @@ export function createEmpresaRouter(eventos: Eventos) {
           });
         }
       }
-      if (validacao.dados.usarComissao !== undefined && validacao.dados.usarComissao !== atual.usarComissao && !usuarioEhAdmin(req)) {
-        return res.status(403).json({ erro: 'Apenas o administrador pode ligar ou desligar a comissão.' });
-      }
-      if (validacao.dados.nomeEmpresa !== undefined && validacao.dados.nomeEmpresa !== atual.nomeEmpresa && !usuarioEhAdmin(req)) {
-        return res.status(403).json({ erro: 'Apenas o administrador pode alterar o nome da empresa.' });
-      }
-      if (validacao.dados.corTemaPrimaria !== undefined && validacao.dados.corTemaPrimaria !== atual.corTemaPrimaria && !usuarioEhAdmin(req)) {
-        return res.status(403).json({ erro: 'Apenas o administrador pode alterar a cor do sistema.' });
-      }
-
       // Nada mudou: responde sem gravar nem avisar as telas (o aviso faz todas recarregarem as listas)
       const mudou = Object.entries(validacao.dados).some(([campo, valor]) => JSON.stringify((atual as Record<string, unknown>)[campo]) !== JSON.stringify(valor));
       if (!mudou) return res.json(atual);
@@ -538,15 +596,15 @@ export function createEmpresaRouter(eventos: Eventos) {
       // updateMany com a versão no filtro: conferir e gravar é uma operação só (sem janela entre os dois)
       if (versao) {
         const { count } = await prisma.configuracaoEmpresa.updateMany({
-          where: { id: 'default', atualizadoEm: versao },
+          where: { empresaId: idEmpresa(), atualizadoEm: versao },
           data: validacao.dados as Prisma.ConfiguracaoEmpresaUpdateManyMutationInput,
         });
         if (count === 0) return desatualizada();
       }
       const configAtualizada = versao
-        ? await prisma.configuracaoEmpresa.findUniqueOrThrow({ where: { id: 'default' } })
+        ? await prisma.configuracaoEmpresa.findUniqueOrThrow({ where: { empresaId: idEmpresa() } })
         : await prisma.configuracaoEmpresa.update({
-          where: { id: 'default' },
+          where: { empresaId: idEmpresa() },
           data: validacao.dados as Prisma.ConfiguracaoEmpresaUpdateInput,
         });
 
@@ -618,6 +676,22 @@ export function createEmpresaRouter(eventos: Eventos) {
       return salvarConfig(req, res, { almocosDoDia: almocos, versao: atual.atualizadoEm.toISOString(), confirmarComImpactados: req.body?.confirmarComImpactados === true });
     } catch (error) {
       responderErro(res, error, 'Falha ao salvar o almoço do dia');
+    }
+  });
+
+  // Meu Plano & Uso: só leitura (plano, valor, profissionais, módulos). Preço não sai em rota pública
+  router.get('/plano', verificarSupervisorToken, async (_req, res) => {
+    try {
+      const empresa = await prismaSistema.empresa.findUniqueOrThrow({ where: { id: idEmpresa() } });
+      const ativos = await prisma.colaborador.count({ where: { ativo: true, papel: { in: PAPEIS_ATENDIMENTO } } });
+      res.json({
+        ...calcularResumoPlano(empresa, ativos),
+        modulosAtivos: { autoatendimento: empresa.moduloAutoatendimento, whatsapp: empresa.moduloWhatsapp, anamnese: empresa.moduloAnamnese, rh: empresa.moduloRh },
+        status: empresa.status, trialAte: empresa.trialAte,
+        whatsappSuporte: config.whatsappSuporte || null,
+      });
+    } catch (error) {
+      responderErro(res, error, 'Falha ao buscar o plano.');
     }
   });
 

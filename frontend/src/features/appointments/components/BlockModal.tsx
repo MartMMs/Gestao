@@ -154,7 +154,7 @@ export function BlockModal({ receptionDate, initialTime, initialEmpId, employees
   };
 
   return (
-    <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
+    <div className="fixed inset-0 bg-black/65 backdrop-blur-[2px] flex items-center justify-center z-50 p-4">
       <motion.div role="dialog" aria-modal="true" aria-label="Bloquear Agenda" initial={{ opacity: 0, scale: 0.9 }} animate={{ opacity: 1, scale: 1 }} className="bg-surface-container-lowest p-8 rounded-3xl shadow-xl max-w-sm w-full border border-outline-variant/20">
         <div className="flex justify-between items-center mb-6">
           <h2 className="text-2xl font-headline text-error">Bloquear Agenda</h2>

@@ -1,3 +1,7 @@
+import { metaDaEmpresa } from '../services/tenantService';
+import { cabeMaisProfissional } from '../services/planoService';
+import { CODIGO_LIMITE_PROFISSIONAIS, CODIGO_PROPRIETARIO_PROTEGIDO } from '../../shared/codigosErro';
+import { idEmpresa } from '../lib/contexto';
 import { formatarDataBR } from '../../shared/datasBR';
 import { Router, Request } from 'express';
 import { Prisma } from '@prisma/client';
@@ -6,12 +10,12 @@ import { prisma } from '../db';
 import { empresaPublica, getEmpresaConfig } from '../services/configService';
 import { registrarAuditoria } from '../lib/auditoria';
 import { redisService } from '../services/redisService';
-import { assinarToken, avisoTentativasSenha, chaveConferenciaSenha, getUsuario, revogarToken, tokenCsrfDaSessao, senhaAtualConfere, usuarioEhAdmin, usuarioEhSupervisor, usuarioGerenciaAgenda, verificarSupervisorToken, verificarToken, PAPEIS_VALIDOS, type Papel } from '../auth';
+import { assinarToken, avisoTentativasSenha, chaveConferenciaSenha, getUsuario, revogarToken, tokenCsrfDaSessao, senhaAtualConfere, usuarioEhSupervisor, usuarioGerenciaAgenda, verificarSupervisorToken, verificarToken, PAPEIS_VALIDOS, type Papel } from '../auth';
 import { HttpError, responderErro } from '../lib/http';
 import { gravarCookieSessao, tokenDaRequisicao } from '../lib/cookies';
 import { config } from '../env';
 import type { Eventos } from '../lib/eventos';
-import { transacaoComTravas, travarAgenda } from '../lib/transacao';
+import { transacaoComTravas, travarAgenda, travarChave } from '../lib/transacao';
 import { prepararBloqueio } from '../lib/privacidade';
 import { INVALIDAR_SESSOES, PAPEIS_ATENDIMENTO, validarSenha } from '../lib/usuarios';
 import { validarDisponibilidadeProfissional } from '../services/agendaService';
@@ -22,11 +26,11 @@ import { EMAIL_REGEX, MENSAGEM_USUARIO_INVALIDO, USUARIO_REGEX, normalizarNome }
 
 const PAPEIS_PRIVILEGIADOS: Papel[] = ['admin', 'supervisor'];
 
-// Supervisor só gerencia colaboradores e recepção; papéis privilegiados ficam com o admin
-const podeAtribuirPapel = (req: Request, papel: Papel) => usuarioEhAdmin(req) || !PAPEIS_PRIVILEGIADOS.includes(papel);
+// A equipe do cliente usa Supervisor, Recepção e Profissional: `admin` só existe em contas legadas (o /master cuida)
+const podeAtribuirPapel = (req: Request, papel: Papel) => papel !== 'admin' && (usuarioEhSupervisor(req) || !PAPEIS_PRIVILEGIADOS.includes(papel));
 
 const podeGerenciarConta = (req: Request, alvo: { id: string; papel: string }) =>
-  usuarioEhAdmin(req) || !PAPEIS_PRIVILEGIADOS.includes(alvo.papel as Papel) || alvo.id === getUsuario(req)?.id;
+  usuarioEhSupervisor(req) || !PAPEIS_PRIVILEGIADOS.includes(alvo.papel as Papel) || alvo.id === getUsuario(req)?.id;
 
 // E-mail é opcional: vazio vira null (o índice único aceita vários null, mas não vários '')
 const normalizarEmail = (email: unknown) => (typeof email === 'string' && email.trim() ? email.trim().toLowerCase() : null);
@@ -46,12 +50,21 @@ const garantirUsuarioLivre = async (usuario: string | null, ignorarId?: string) 
   if (existente) throw new HttpError(409, USUARIO_EM_USO);
 };
 
-// Dois cadastros simultâneos passam pela checagem e o índice único barra o segundo: vira o mesmo 409 da checagem
-const traduzirConflito = (error: unknown): unknown => {
+// Dois cadastros simultâneos passam pela checagem e o índice único barra o segundo: vira o mesmo 409 da checagem.
+// E-mail e usuário são únicos na plataforma toda; a conferência no banco só enxerga esta empresa (RLS)
+const traduzirConflito = async (error: unknown, req: Request, ignorarId?: string): Promise<unknown> => {
   if ((error as { code?: string })?.code !== 'P2002') return error;
   const campos = String((error as { meta?: { target?: unknown } }).meta?.target ?? '');
-  if (campos.includes('usuario')) return new HttpError(409, USUARIO_EM_USO);
-  if (campos.includes('email')) return new HttpError(409, EMAIL_EM_USO);
+  const texto = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim().toLowerCase() : null);
+  try {
+    await garantirUsuarioLivre(texto(req.body?.usuario), ignorarId);
+    await garantirEmailLivre(texto(req.body?.email), ignorarId);
+  } catch (conflito) {
+    if (conflito instanceof HttpError && conflito.status === 409) return conflito;
+  }
+  // Ninguém desta empresa usa: o login é único na plataforma, e o outro é de outra empresa (não dizer de quem)
+  if (campos.includes('usuario')) return new HttpError(409, 'Este usuário de acesso não está disponível. Escolha outro.');
+  if (campos.includes('email')) return new HttpError(409, 'Este e-mail não está disponível. Use outro.');
   return error;
 };
 
@@ -129,15 +142,26 @@ const lerCamposEscala = (body: Record<string, unknown>) => {
 export function createColaboradoresRouter(eventos: Eventos) {
   const router = Router();
   const notificar = () => eventos.notificarMudanca(ESCOPOS.equipe);
+  // Limite do plano (profissionais que atendem, ativos). Conta e grava na mesma transação, com a trava do plano da
+  // empresa: duas criações (ou promoções) ao mesmo tempo não passam do limite
+  const garantirVagaNoPlano = async (tx: Prisma.TransactionClient) => {
+    await travarChave(tx, 'plano:profissionais');
+    const meta = await metaDaEmpresa(idEmpresa());
+    const ativos = await tx.colaborador.count({ where: { ativo: true, papel: { in: PAPEIS_ATENDIMENTO } } });
+    if (!meta || !cabeMaisProfissional(meta.limiteProfissionais, ativos)) {
+      throw new HttpError(403, `O seu plano permite até ${meta?.limiteProfissionais ?? 0} profissional(is). Fale com o suporte para ampliar.`, CODIGO_LIMITE_PROFISSIONAIS);
+    }
+  };
+
   // Segundo profissional ativo: o Modo Solo deixa de fazer sentido e desliga sozinho (escala, RH e o Meu Horário
   // ficam guardados; é só ligar de novo). updateMany com modoSolo no filtro: dois pedidos juntos desligam uma vez só
   const desligarModoSoloSeEquipe = async (req: Request) => {
     const profissionais = await prisma.colaborador.count({ where: { ativo: true, papel: { in: PAPEIS_ATENDIMENTO } } });
     if (profissionais < 2) return;
     const antes = await getEmpresaConfig();
-    const { count } = await prisma.configuracaoEmpresa.updateMany({ where: { id: 'default', modoSolo: true }, data: { modoSolo: false } });
+    const { count } = await prisma.configuracaoEmpresa.updateMany({ where: { empresaId: idEmpresa(), modoSolo: true }, data: { modoSolo: false } });
     if (!count) return;
-    const depois = await prisma.configuracaoEmpresa.findUniqueOrThrow({ where: { id: 'default' } });
+    const depois = await prisma.configuracaoEmpresa.findUniqueOrThrow({ where: { empresaId: idEmpresa() } });
     await registrarAuditoria(req, { acao: 'empresa.modo_solo', alvo: 'Modo Solo (desligado ao ativar outro profissional)', antes, depois, campos: ['modoSolo'] });
     eventos.emitirConfigEmpresa(empresaPublica(depois));
   };
@@ -176,7 +200,7 @@ export function createColaboradoresRouter(eventos: Eventos) {
       const erroSenha = validarSenha(req.body.senha);
       if (erroSenha) return res.status(400).json({ erro: erroSenha });
       if (!podeAtribuirPapel(req, papel)) {
-        return res.status(403).json({ erro: 'Apenas administradores podem criar supervisores ou administradores.' });
+        return res.status(403).json({ erro: 'Papel não permitido. Use Supervisor, Recepção ou Profissional.' });
       }
       if (!usuario && !email) return res.status(400).json({ erro: SEM_LOGIN });
       await garantirUsuarioLivre(usuario);
@@ -188,7 +212,9 @@ export function createColaboradoresRouter(eventos: Eventos) {
       const habilidadeIds = papel === 'admin' ? undefined : await validarHabilidadeIds(prisma, req.body.habilidadeIds);
       // A tela não pede mais especialidade: sem ela, vale o cargo (a especialidade é o rótulo da lista e do totem)
       const especialidade = (camposEscala.especialidade as string | undefined) || (camposEscala.cargo as string | undefined) || '';
-      const novoColaborador = await prisma.colaborador.create({
+      const novoColaborador = await transacaoComTravas(async (tx) => {
+        if (PAPEIS_ATENDIMENTO.includes(papel)) await garantirVagaNoPlano(tx);
+        return tx.colaborador.create({
         data: {
           tipoEscala: '6x1',
           folgasDomingoNoMes: 2,
@@ -208,12 +234,14 @@ export function createColaboradoresRouter(eventos: Eventos) {
           ...(habilidadeIds?.length ? { habilidadesCadastradas: { connect: habilidadeIds.map((hid) => ({ id: hid })) } } : {}),
         } as Prisma.ColaboradorCreateInput,
         include: { habilidadesCadastradas: SELECT_HABILIDADE },
+        });
       });
+      await registrarAuditoria(req, { acao: 'equipe.conta_criada', alvo: novoColaborador.nome, antes: {}, depois: { papel } });
       if (PAPEIS_ATENDIMENTO.includes(papel)) await desligarModoSoloSeEquipe(req);
       notificar();
       res.status(201).json(colaboradorComHabilidades(novoColaborador));
     } catch (error) {
-      responderErro(res, traduzirConflito(error), 'Erro ao criar colaborador');
+      responderErro(res, await traduzirConflito(error, req), 'Erro ao criar colaborador');
     }
   });
 
@@ -257,13 +285,21 @@ export function createColaboradoresRouter(eventos: Eventos) {
       const credencialMudou = (dados.email !== undefined && dados.email !== (alvo.email?.toLowerCase() ?? null))
         || (dados.usuario !== undefined && dados.usuario !== alvo.usuario);
       const propriaConta = alvo.id === getUsuario(req)?.id;
+      if (getUsuario(req)?.suporte && (req.body.senha || credencialMudou)) {
+        return res.status(403).json({ erro: 'O suporte não muda senha nem login por aqui. Use a aba Usuários do /master.' });
+      }
+      // Credenciais do proprietário só ele muda (ou o Super Admin redefine a senha): outro admin não toma a conta
+      if (alvo.proprietario && !propriaConta && (req.body.senha || credencialMudou)) {
+        return res.status(403).json({ erro: 'A senha e o login do proprietário só podem ser alterados por ele mesmo.', code: CODIGO_PROPRIETARIO_PROTEGIDO });
+      }
       if (req.body.papel !== undefined && req.body.papel !== alvo.papel) {
         if (!PAPEIS_VALIDOS.includes(req.body.papel)) return res.status(400).json({ erro: 'Papel inválido.' });
         // Rebaixar a si mesmo por engano não tem volta sem outra pessoa (e o último admin sumiria assim)
-        if (propriaConta) return res.status(400).json({ erro: 'A sua própria função de acesso não muda por aqui. Peça a um administrador.' });
+        if (propriaConta) return res.status(400).json({ erro: 'A sua própria função de acesso não muda por aqui. Peça a outro supervisor.' });
         if (!podeAtribuirPapel(req, req.body.papel)) {
-          return res.status(403).json({ erro: 'Apenas administradores podem promover a supervisor ou administrador.' });
+          return res.status(403).json({ erro: 'Papel não permitido. Use Supervisor, Recepção ou Profissional.' });
         }
+        if (alvo.proprietario) return res.status(403).json({ erro: 'A conta do proprietário não muda de função.', code: CODIGO_PROPRIETARIO_PROTEGIDO });
         dados.papel = req.body.papel;
       }
       const rebaixaAdmin = alvo.papel === 'admin' && dados.papel !== undefined && dados.papel !== 'admin';
@@ -295,17 +331,29 @@ export function createColaboradoresRouter(eventos: Eventos) {
         Object.assign(dados, INVALIDAR_SESSOES);
       }
 
+      const promoveAAtendimento = typeof dados.papel === 'string' && PAPEIS_ATENDIMENTO.includes(dados.papel) && !PAPEIS_ATENDIMENTO.includes(alvo.papel);
       const colaboradorAtualizado = rebaixaAdmin
         // Trava única para rebaixar admin: dois admins rebaixando um ao outro ao mesmo tempo não zeram os admins
         ? await prisma.$transaction(async (tx) => {
           await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('colaborador:ultimo-admin'))`;
           // Sem nenhum admin ativo, ninguém mais cria supervisores nem mexe na configuração da empresa
-          if (!(await tx.colaborador.count({ where: { papel: 'admin', ativo: true, id: { not: id } } }))) {
-            throw new HttpError(400, 'Esta é a única conta de administrador ativa. Promova outra pessoa a administrador antes de mudar esta.');
+          if (!(await tx.colaborador.count({ where: { papel: { in: ['admin', 'supervisor'] }, ativo: true, id: { not: id } } }))) {
+            throw new HttpError(400, 'Esta é a única conta de gestão ativa. Promova outra pessoa a supervisor antes de mudar esta.');
           }
           return tx.colaborador.update({ where: { id }, data: dados, omit: { versaoToken: false }, include: { habilidadesCadastradas: SELECT_HABILIDADE } });
         })
-        : await prisma.colaborador.update({ where: { id }, data: dados, omit: { versaoToken: false }, include: { habilidadesCadastradas: SELECT_HABILIDADE } });
+        // Promoção a quem atende ocupa uma vaga do plano: confere e grava sob a mesma trava da criação
+        : promoveAAtendimento
+          ? await transacaoComTravas(async (tx) => {
+            await garantirVagaNoPlano(tx);
+            return tx.colaborador.update({ where: { id }, data: dados, omit: { versaoToken: false }, include: { habilidadesCadastradas: SELECT_HABILIDADE } });
+          })
+          : await prisma.colaborador.update({ where: { id }, data: dados, omit: { versaoToken: false }, include: { habilidadesCadastradas: SELECT_HABILIDADE } });
+      // Quem mexeu em acesso fica no histórico (sem a senha nem o login em si)
+      await registrarAuditoria(req, {
+        acao: 'equipe.acesso_alterado', alvo: alvo.nome, antes: { papel: alvo.papel, senhaRedefinida: false, loginAlterado: false },
+        depois: { papel: colaboradorAtualizado.papel, senhaRedefinida: Boolean(dados.senha), loginAlterado: credencialMudou },
+      });
       // Papel mudou: o socket reconecta sozinho e entra nas salas do papel novo (senão um supervisor promovido a
       // admin seguiria recebendo avisos de supervisor, e quem perdeu a recepção seguiria recebendo os dela)
       if (dados.versaoToken || dados.papel !== undefined) eventos.encerrarSessoesDoUsuario(id);
@@ -326,7 +374,7 @@ export function createColaboradoresRouter(eventos: Eventos) {
       notificar();
       res.json(colaboradorPublico);
     } catch (error) {
-      responderErro(res, traduzirConflito(error), 'Erro ao atualizar colaborador');
+      responderErro(res, await traduzirConflito(error, req, req.params.id), 'Erro ao atualizar colaborador');
     }
   });
 
@@ -345,10 +393,11 @@ export function createColaboradoresRouter(eventos: Eventos) {
 
       const alvo = await prisma.colaborador.findUnique({ where: { id } });
       if (!alvo) return res.status(404).json({ erro: 'Colaborador não encontrado.' });
-      if (!usuarioEhAdmin(req) && PAPEIS_PRIVILEGIADOS.includes(alvo.papel as Papel)) {
+      if (!usuarioEhSupervisor(req) && PAPEIS_PRIVILEGIADOS.includes(alvo.papel as Papel)) {
         return res.status(403).json({ erro: 'Apenas administradores podem excluir supervisores ou administradores.' });
       }
       if (alvo.id === getUsuario(req)?.id) return res.status(400).json({ erro: 'Você não pode excluir a própria conta.' });
+      if (alvo.proprietario) return res.status(403).json({ erro: 'A conta do proprietário não pode ser excluída nem desativada.', code: CODIGO_PROPRIETARIO_PROTEGIDO });
       if (realocarPara === id) return res.status(400).json({ erro: 'Escolha outro profissional para receber os atendimentos.' });
       if (realocarPara && !(await prisma.colaborador.findFirst({ where: { id: realocarPara, ativo: true, papel: { in: PAPEIS_ATENDIMENTO } } }))) {
         return res.status(400).json({ erro: 'Profissional de destino não encontrado.' });
@@ -397,6 +446,7 @@ export function createColaboradoresRouter(eventos: Eventos) {
         return { desativado: false, transferidos, cancelados, canceladosLista };
       });
 
+      await registrarAuditoria(req, { acao: 'equipe.conta_removida', alvo: alvo.nome, antes: { papel: alvo.papel }, depois: { papel: null } });
       // Removido ou desativado: sockets abertos dessa pessoa caem na hora
       eventos.encerrarSessoesDoUsuario(id);
       notificar();

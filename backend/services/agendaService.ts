@@ -1,3 +1,4 @@
+import { idEmpresa } from '../lib/contexto';
 import { formatarDataHoraBR } from '../../shared/datasBR';
 import { PAPEIS_ATENDIMENTO } from '../lib/usuarios';
 import { Prisma } from '@prisma/client';
@@ -172,7 +173,7 @@ export const getErroElegibilidade = async (
 };
 
 const lerExigencia = async (db: DbOuTransacao) =>
-  (await db.configuracaoEmpresa.findUnique({ where: { id: 'default' }, select: { exigenciaHabilidades: true } }))?.exigenciaHabilidades ?? 'sempre';
+  (await db.configuracaoEmpresa.findUnique({ where: { empresaId: idEmpresa() }, select: { exigenciaHabilidades: true } }))?.exigenciaHabilidades ?? 'sempre';
 
 // Agenda interna no modo 'apenas_totem': o agendamento passa, mas a recepção vê que falta a habilidade
 export const avisoDeHabilidade = async (db: DbOuTransacao, colaboradorId: string, servicos: ServicoElegibilidade[]) => {

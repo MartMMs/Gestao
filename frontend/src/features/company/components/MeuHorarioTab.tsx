@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { erroHorarioDoDia, lerSemana, NOMES_DIAS_SEMANA, type HorarioDoDia } from '@shared/agenda';
-import { CODIGO_CONFIG_DESATUALIZADA, CODIGO_MODO_SOLO_EQUIPE } from '@shared/codigosErro';
+import { CODIGO_CONFIG_DESATUALIZADA } from '@shared/codigosErro';
 import { useAuth } from '../../../AuthContext';
 import { impactadosDoErro, isApiError, useCompanyConfig, useUpdateCompanyConfig, type AgendamentoImpactado } from '../../../api';
 import { ConfirmDialog } from '../../../components/ConfirmDialog';
@@ -26,13 +26,16 @@ function Interruptor({ ligado, onChange, rotulo, disabled }: { ligado: boolean; 
   );
 }
 
-/** Card "Modo Solo" (sempre visível para admin/supervisão) e, ligado, a grade "Meu Horário" */
+/** Regras do agendamento online e, com o Modo Solo ligado (pelo /master), a grade "Meu Horário" */
+const ANTECEDENCIAS = [
+  { minutos: 0, rotulo: 'Sem mínimo' }, { minutos: 30, rotulo: '30 min' }, { minutos: 60, rotulo: '1h' }, { minutos: 120, rotulo: '2h' },
+];
+
 export function MeuHorarioTab({ setToastMessage }: { setToastMessage?: (m: string | null) => void }) {
   const { token } = useAuth();
   const { data: config, isLoading, refetch } = useCompanyConfig(token);
   const salvar = useUpdateCompanyConfig(token);
   const [semana, setSemana] = useState<HorarioDoDia[]>(PADRAO);
-  const [erroModo, setErroModo] = useState<string | null>(null);
   const [impactados, setImpactados] = useState<AgendamentoImpactado[] | null>(null);
   const [erroGeral, setErroGeral] = useState<string | null>(null);
   const salvo = lerSemana(config?.meuHorario) ?? PADRAO;
@@ -53,14 +56,14 @@ export function MeuHorarioTab({ setToastMessage }: { setToastMessage?: (m: strin
     setToastMessage?.('Horário de segunda copiado para terça a sexta. Salve para valer.');
   };
 
-  const alternarModo = async (ligar: boolean) => {
-    setErroModo(null);
+  const [erroRegras, setErroRegras] = useState<string | null>(null);
+  const gravarRegra = async (dados: { antecedenciaMinimaMinutos?: number; permitirPassarFechamento?: boolean }) => {
+    setErroRegras(null);
     try {
-      // Ligar pela primeira vez já grava um Meu Horário inicial (seg–sáb 09–18, almoço 12–13)
-      await salvar.mutateAsync({ modoSolo: ligar, ...(ligar && !lerSemana(config.meuHorario) ? { meuHorario: semana } : {}), confirmarComImpactados: true });
-      setToastMessage?.(ligar ? 'Modo Solo ligado. Confira o seu horário abaixo.' : 'Modo Solo desligado. As telas da equipe voltaram.');
+      await salvar.mutateAsync(dados);
+      setToastMessage?.('Regra do agendamento online salva.');
     } catch (err) {
-      setErroModo(isApiError(err) && err.code === CODIGO_MODO_SOLO_EQUIPE ? err.message : err instanceof Error ? err.message : 'Não foi possível mudar o Modo Solo.');
+      setErroRegras(err instanceof Error ? err.message : 'Não foi possível salvar.');
     }
   };
 
@@ -80,16 +83,36 @@ export function MeuHorarioTab({ setToastMessage }: { setToastMessage?: (m: strin
 
   return (
     <div className="space-y-6 min-w-0">
-      <section aria-labelledby="modo-solo-titulo" className="bg-surface-container-lowest rounded-2xl border border-outline-variant/20 shadow-sm p-4 sm:p-6 flex gap-4 items-start">
-        <span className="material-symbols-outlined text-primary text-3xl shrink-0" aria-hidden="true">person</span>
-        <div className="flex-1 min-w-0 space-y-1">
-          <h3 id="modo-solo-titulo" className="text-base sm:text-lg font-headline text-on-surface">Modo Solo (trabalho sozinho)</h3>
-          <p className="text-xs sm:text-sm text-on-surface-variant">
-            Esconde as telas de equipe (RH, escalas, folgas, habilidades) e a agenda passa a seguir o seu horário. Nenhum dado é perdido: dá para voltar quando quiser.
-          </p>
-          {erroModo && <p role="alert" className="text-xs font-bold text-error pt-1">{erroModo}</p>}
+      <section aria-labelledby="regras-online-titulo" className="bg-surface-container-lowest rounded-2xl border border-outline-variant/20 shadow-sm p-4 sm:p-6 space-y-4">
+        <div>
+          <h3 id="regras-online-titulo" className="text-base sm:text-lg font-headline text-on-surface">Agendamento online</h3>
+          <p className="text-xs sm:text-sm text-on-surface-variant">Valem para o link de agendamento e o totem (a recepção marca sem essas regras).</p>
         </div>
-        <Interruptor ligado={Boolean(config.modoSolo)} onChange={alternarModo} rotulo="Modo Solo (trabalho sozinho)" disabled={salvar.isPending} />
+        <fieldset className="space-y-2 min-w-0">
+          <legend className="text-sm font-semibold text-on-surface">Antecedência mínima</legend>
+          <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">
+            {ANTECEDENCIAS.map(({ minutos, rotulo }) => {
+              const ativo = (config.antecedenciaMinimaMinutos ?? 0) === minutos;
+              return (
+                <button key={minutos} type="button" aria-pressed={ativo} disabled={salvar.isPending}
+                  onClick={() => !ativo && gravarRegra({ antecedenciaMinimaMinutos: minutos })}
+                  className={`min-h-[44px] min-w-[44px] px-4 rounded-full text-sm font-semibold border transition-colors ${ativo ? 'bg-primary text-on-primary border-primary' : 'bg-surface-container text-on-surface-variant border-outline-variant/30'}`}>
+                  {rotulo}
+                </button>
+              );
+            })}
+          </div>
+        </fieldset>
+        <div className="flex gap-4 items-start">
+          <div className="flex-1 min-w-0">
+            <p id="passar-fechamento-rotulo" className="text-sm font-semibold text-on-surface">Respeitar horário de fechamento no último encaixe</p>
+            <p className="text-xs text-on-surface-variant">Ligado: o atendimento precisa terminar até o fechamento. Desligado: dá para começar até o fechamento, mesmo terminando depois.</p>
+          </div>
+          {/* Decisão de produto: o rótulo fala em "respeitar o fechamento" (ligado = permitirPassarFechamento false); o campo do banco fica como está */}
+          <Interruptor ligado={!config.permitirPassarFechamento} onChange={(respeitar) => gravarRegra({ permitirPassarFechamento: !respeitar })}
+            rotulo="Respeitar horário de fechamento no último encaixe" disabled={salvar.isPending} />
+        </div>
+        {erroRegras && <p role="alert" className="text-xs font-bold text-error">{erroRegras}</p>}
       </section>
 
       {config.modoSolo && (

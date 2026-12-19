@@ -1,7 +1,7 @@
 import { test, expect, type APIRequestContext, type Browser, type Page } from '@playwright/test';
 import { mkdirSync } from 'node:fs';
 import { PrismaClient } from '@prisma/client';
-import { CONTAS, apagarClienteDeTeste, apagarColaboradorDeTeste, apiBase, authHeaders, diaFuturo, loginPelaTela, nomeClienteTeste } from './credenciais';
+import { CONTAS, apagarClienteDeTeste, apagarColaboradorDeTeste, apiBase, authHeaders, diaFuturo, loginPelaTela, modoSoloPeloMaster, nomeClienteTeste } from './credenciais';
 import { VERSAO_CONSENTIMENTO_GERAL } from '../shared/consentimento';
 
 /**
@@ -44,7 +44,7 @@ const abrirTotem = async (browser: Browser, viewport = { width: 1280, height: 80
 };
 
 test.describe.serial('Modo Solo, Meu Horário e dias fechados', () => {
-  test.skip(!urlBanco, 'Defina E2E_DATABASE_URL (o banco que a API de testes usa) para rodar estes testes.');
+  test.skip(!urlBanco || !process.env.MASTER_SENHA, 'Defina E2E_DATABASE_URL e MASTER_SENHA (o Modo Solo só muda pelo /master).');
   const prisma = new PrismaClient({ datasourceUrl: urlBanco });
   const nomes: string[] = [];
   let anaId = '';
@@ -63,7 +63,8 @@ test.describe.serial('Modo Solo, Meu Horário e dias fechados', () => {
 
   test.afterAll(async ({ request }) => {
     const headers = await admin(request);
-    await request.put(`${apiBase()}/empresa/config`, { headers, data: { modoSolo: false, almocosDoDia: [], confirmarComImpactados: true } });
+    await modoSoloPeloMaster(request, false);
+    await request.put(`${apiBase()}/empresa/config`, { headers, data: { almocosDoDia: [], confirmarComImpactados: true } });
     // Reabre a janela inteira que o spec pode ter fechado (inclusive de execuções que caíram no meio)
     await request.delete(`${apiBase()}/empresa/dias-fechados?dataInicio=${diaFuturo(0)}&dataFim=${diaFuturo(14)}`, { headers });
     await prisma.colaborador.update({ where: { id: anaId }, data: { ativo: true } });
@@ -71,7 +72,12 @@ test.describe.serial('Modo Solo, Meu Horário e dias fechados', () => {
     await prisma.$disconnect();
   });
 
-  test('cenário 1: só gestão liga; com equipe recusa com orientação; solo esconde RH e o totem não mostra profissional', async ({ page, request, browser }) => {
+  test('cenário 1: só o /master liga; com equipe recusa com orientação; solo esconde RH e o totem não mostra profissional', async ({ page, request, browser }) => {
+    // Nenhum papel da empresa liga o Modo Solo pela API (nem o supervisor): só o /master
+    for (const conta of [CONTAS.supervisor, CONTAS.admin]) {
+      const r = await request.put(`${apiBase()}/empresa/config`, { headers: await authHeaders(request, conta), data: { modoSolo: true } });
+      expect(r.status(), await r.text()).toBe(403);
+    }
     for (const conta of [CONTAS.recepcao, CONTAS.colaboradora]) {
       const headers = await authHeaders(request, conta);
       expect((await request.put(`${apiBase()}/empresa/config`, { headers, data: { modoSolo: true } })).status()).toBe(403);
@@ -79,13 +85,15 @@ test.describe.serial('Modo Solo, Meu Horário e dias fechados', () => {
       expect((await request.put(`${apiBase()}/empresa/almoco-do-dia`, { headers, data: { data: hojeBR(), inicio: null, fim: null } })).status()).toBe(403);
     }
     const headers = await admin(request);
-    const comEquipe = await request.put(`${apiBase()}/empresa/config`, { headers, data: { modoSolo: true } });
+    const comEquipe = (await modoSoloPeloMaster(request, true))!;
     expect(comEquipe.status()).toBe(409);
     expect((await comEquipe.json()).erro).toMatch(/atende sozinho.*Desative os outros/);
 
     await prisma.colaborador.update({ where: { id: anaId }, data: { ativo: false } });
-    const ligou = await request.put(`${apiBase()}/empresa/config`, { headers, data: { modoSolo: true, meuHorario: SEMANA_ABERTA, confirmarComImpactados: true } });
+    const ligou = (await modoSoloPeloMaster(request, true))!;
     expect(ligou.status(), await ligou.text()).toBe(200);
+    const horario = await request.put(`${apiBase()}/empresa/config`, { headers, data: { meuHorario: SEMANA_ABERTA, confirmarComImpactados: true } });
+    expect(horario.status(), await horario.text()).toBe(200);
 
     // Payload público: só o necessário (id e nome do profissional, avisos sem dados de clientes)
     const publico = await (await request.get(`${apiBase()}/autoatendimento/config`)).json();
@@ -96,6 +104,12 @@ test.describe.serial('Modo Solo, Meu Horário e dias fechados', () => {
     await loginPelaTela(page, CONTAS.supervisor);
     await expect(page.getByRole('button', { name: 'Meu Horário', exact: true })).toBeVisible({ timeout: 20_000 });
     await expect(page.getByRole('button', { name: /Acessar Módulo RH/i })).toHaveCount(0);
+    // Configurações do Supervisor: sem Perfil da empresa e sem o interruptor do Modo Solo (são do /master)
+    await page.getByRole('button', { name: 'Configurações', exact: true }).click();
+    await expect(page.getByRole('region', { name: 'Agendamento online' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Perfil da empresa' })).toHaveCount(0);
+    await expect(page.getByRole('switch', { name: /Modo Solo/i })).toHaveCount(0);
+    await expect(page.getByText('Modo Solo (trabalho sozinho)')).toHaveCount(0);
 
     // Totem: etapas sem número pulado e horários sem nome de profissional
     const totem = await abrirTotem(browser);

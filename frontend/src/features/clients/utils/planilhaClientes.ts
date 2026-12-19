@@ -124,3 +124,20 @@ const lerXlsxNoWorker = (conteudo: ArrayBuffer) => new Promise<unknown[][]>((res
   worker.onerror = () => { encerrar(); rejeitar(new Error(ERRO_XLSX)); };
   worker.postMessage(conteudo, [conteudo]);
 });
+
+// Exporta a lista visível (já mascarada pelo servidor conforme o papel) em CSV com ; para o Excel pt-BR
+export const clientesParaCsv = (clientes: LinhaCliente[]) => {
+  // Campo começando com = + - @ vira fórmula no Excel: o apóstrofo força texto
+  const texto = (v = '') => `"${(/^[=+\-@\t\r]/.test(v) ? `'${v}` : v).replace(/"/g, '""')}"`;
+  const linhas = [['Nome', 'Telefone', 'CPF', 'E-mail'], ...clientes.map((c) => [c.nome, c.telefone, c.cpf, c.email])];
+  return `\uFEFF${linhas.map((l) => l.map(texto).join(';')).join('\r\n')}`;
+};
+
+export const baixarClientesCsv = (clientes: LinhaCliente[]) => {
+  const url = URL.createObjectURL(new Blob([clientesParaCsv(clientes)], { type: 'text/csv;charset=utf-8' }));
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = `clientes-${new Date().toISOString().slice(0, 10)}.csv`;
+  link.click();
+  URL.revokeObjectURL(url);
+};

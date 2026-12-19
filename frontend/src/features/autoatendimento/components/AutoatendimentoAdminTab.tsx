@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { Carregando } from '../../../components/Carregando';
 import { motion } from 'motion/react';
 import { AutoatendimentoConfig } from '../../../types';
 import {
@@ -11,7 +12,7 @@ import { useAuth } from '../../../AuthContext';
 export function AutoatendimentoAdminTab() {
   // Cobrança online é decisão do administrador; o supervisor vê, mas não altera (a API também recusa)
   const { currentUser } = useAuth();
-  const podeAlterarPagamento = currentUser?.role === 'admin';
+  const podeAlterarPagamento = currentUser?.role === 'supervisor';
   const [config, setConfig] = useState<AutoatendimentoConfig>({
     id: 'default',
     ativo: true,
@@ -78,10 +79,7 @@ export function AutoatendimentoAdminTab() {
 
   if (loading) {
     return (
-      <div className="min-h-96 flex flex-col items-center justify-center gap-3 text-on-surface-variant">
-        <span className="material-symbols-outlined text-4xl animate-spin text-primary">progress_activity</span>
-        <p className="text-xs uppercase tracking-widest font-bold">Carregando painel de autoatendimento...</p>
-      </div>
+      <Carregando rotulo="Carregando painel de autoatendimento" linhas={6} className="min-h-96" />
     );
   }
 

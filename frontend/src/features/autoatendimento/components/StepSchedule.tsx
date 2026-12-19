@@ -345,7 +345,8 @@ export function StepSchedule({ services, service, pessoas = 1, tempoLockMinutos 
       </div>
 
       {/* Resumo e Ação de Lock de 10 min */}
-      <div className="pt-4 border-t border-outline-variant/20 flex flex-col sm:flex-row items-center justify-between gap-3">
+      {/* Fixa no pé da tela: no celular a lista de horários é longa e o botão sumia lá embaixo */}
+      <div className="sticky bottom-0 z-10 -mx-4 px-4 py-3 sm:mx-0 sm:px-0 bg-surface/95 backdrop-blur border-t border-outline-variant/20 flex flex-col-reverse sm:flex-row items-center justify-between gap-3">
         <button
           type="button"
           onClick={onBack}
@@ -359,7 +360,7 @@ export function StepSchedule({ services, service, pessoas = 1, tempoLockMinutos 
 
         <div className="flex flex-col sm:flex-row items-center gap-3 w-full sm:w-auto">
           {selectedSlot && (
-            <div className="text-xs text-right hidden sm:block">
+            <div aria-live="polite" className="text-xs text-center sm:text-right">
               <span className="text-on-surface-variant block">
                 {dataHumana(selectedDate)} às <strong className="text-primary">{selectedSlot.horario}</strong>
               </span>

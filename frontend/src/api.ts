@@ -977,7 +977,7 @@ export const useClients = (token: string | null) => useQuery<Client[]>({
   enabled: !!token,
 });
 
-export type NovoCliente = { nome: string; telefone?: string; cpf?: string; email?: string; observacao?: string; naoReceberWhatsapp?: boolean; respostasFicha?: Record<string, ValorResposta> };
+export type NovoCliente = { nome: string; telefone?: string; cpf?: string; email?: string; observacao?: string; naoReceberWhatsapp?: boolean; dataNascimento?: string; respostasFicha?: Record<string, ValorResposta> };
 export type PreviaImportacao = { total: number; validos: number; erros: { linha: number; mensagem: string }[]; ignoradas?: number; importados?: number };
 
 export const useCreateClient = (token: string | null) => {
@@ -1110,10 +1110,34 @@ export const useDeleteBloqueio = (token: string | null) => {
 };
 
 export const useCompanyConfig = (token?: string | null) => useQuery<ConfiguracaoEmpresa>({
-  queryKey: ['company-config'],
+  // Por sessão: a config pública (empresa padrão, tela de login) não pode ser reaproveitada depois do login em outra empresa
+  queryKey: ['company-config', usuarioDaSessao ?? 'publico'],
   queryFn: () => fetchApi('/empresa/config', token || null),
   staleTime: 1000 * 60 * 5,
 });
+
+// Meu Plano & Uso (supervisão/admin): plano, valor em centavos, profissionais e módulos. Só leitura
+export type ResumoPlano = {
+  plano: { codigo: string; nome: string };
+  profissionais: { ativos: number; inclusos: number; limite: number | null };
+  valorBaseCentavos: number; valorPorProfissionalExtraCentavos: number; descontoPercentual: number; valorCustom: boolean;
+  extras: number; valorExtrasCentavos: number; modulos: { nome: string; ativo: boolean; valorCentavos: number }[];
+  brutoCentavos: number; descontoCentavos: number; totalCentavos: number;
+  simulacaoMaisUm: { permitido: boolean; totalCentavos: number; diferencaCentavos: number };
+  modulosAtivos: { autoatendimento: boolean; whatsapp: boolean; anamnese: boolean; rh: boolean };
+  status: string; trialAte: string | null; whatsappSuporte: string | null;
+};
+export const usePlano = (ativo = true) => useQuery<ResumoPlano>({
+  queryKey: ['plano'],
+  queryFn: () => fetchApi('/plano', null),
+  staleTime: 1000 * 60,
+  enabled: ativo,
+});
+/** Módulos do plano (vêm com a config da empresa da sessão). Enquanto carrega, as abas opcionais ficam escondidas */
+export const useModulos = () => {
+  const { data } = useCompanyConfig();
+  return data?.modulos ?? { autoatendimento: false, whatsapp: false, anamnese: false, rh: false };
+};
 
 // Tudo que depende da config da empresa: ela mesma e os relatórios (calculados com a comissão ligada ou não).
 // Usado por quem salva e pelo aviso do socket aos outros aparelhos

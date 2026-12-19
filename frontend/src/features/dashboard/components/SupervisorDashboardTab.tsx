@@ -131,8 +131,8 @@ export function SupervisorDashboardTab({ appointments, services, employees }: Su
         <div className="bg-surface-container-lowest p-6 rounded-3xl border border-outline-variant/10 shadow-sm flex flex-col justify-center">
           <p className="text-[11px] font-bold text-on-surface-variant uppercase tracking-widest mb-2">Faltas ({rotuloPeriodo})</p>
           <div className="flex items-center gap-2 mt-1">
-            <p className="text-4xl font-headline text-error">{periodNoShows}</p>
-            <span className="material-symbols-outlined text-error text-2xl">event_busy</span>
+            <p className={`text-4xl font-headline ${periodNoShows > 0 ? 'text-error' : 'text-on-surface-variant'}`}>{periodNoShows}</p>
+            <span className={`material-symbols-outlined text-2xl ${periodNoShows > 0 ? 'text-error' : 'text-on-surface-variant/60'}`} aria-hidden="true">event_busy</span>
           </div>
           {/* Pendência da recepção, separada da falta confirmada: ainda dá para concluir ou marcar falta */}
           {periodSemBaixa > 0 && (

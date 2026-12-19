@@ -87,6 +87,16 @@ export const config = {
   pagamentoGatewayToken: process.env.PAYMENT_GATEWAY_TOKEN || '',
   whatsappUrl: lerUrlIntegracao('WHATSAPP_WEBHOOK_URL'),
   whatsappToken: process.env.WHATSAPP_WEBHOOK_TOKEN || '',
+  // Encarregado (DPO) da plataforma nos Termos/Privacidade; vazio = contato padrão do texto
+  contatoPrivacidadeEmail: (process.env.CONTATO_PRIVACIDADE_EMAIL || '').trim(),
+  // Contas de teste grátis criadas por IP por hora na página /kore (o e2e sobe esse teto)
+  trialMaxPorIpHora: inteiroPositivo(process.env.TRIAL_MAX_POR_IP_HORA, 3),
+  // E somando todos os IPs, por dia
+  trialMaxPorDia: inteiroPositivo(process.env.TRIAL_MAX_POR_DIA, 50),
+  // Botão "pedir upgrade" do Meu Plano (wa.me); só dígitos com DDI
+  whatsappSuporte: (process.env.WHATSAPP_SUPORTE || '').replace(/\D/g, ''),
+  // Super Admin (/api/master): segredo próprio, separado do JWT das empresas. Fora de produção, um fixo de desenvolvimento
+  jwtMasterSecret: process.env.JWT_MASTER_SECRET || (producao ? '' : 'dev-master-secret-nao-usar-em-producao-0123456789'),
 };
 
 // Em produção, falha no boot em vez de rodar com padrões pensados para a rede local de desenvolvimento
@@ -117,6 +127,9 @@ export const validarConfigProducao = (): string[] => {
   }
   const erros: string[] = [];
   if (config.corsOrigins.length === 0) erros.push('CORS_ORIGINS é obrigatório em produção (ex.: https://app.suaempresa.com).');
+  // Sem a conexão própria da aplicação, as rotas rodariam com a role que ignora o RLS: uma empresa leria os dados das outras
+  if (!process.env.DATABASE_APP_URL) erros.push('DATABASE_APP_URL é obrigatório em produção (role kore_app, NOBYPASSRLS): sem ela as empresas não ficam isoladas.');
+  if ((process.env.JWT_MASTER_SECRET || '').length < 32) erros.push('JWT_MASTER_SECRET (32+ caracteres) é obrigatório em produção para o painel do Super Admin.');
   if (!process.env.REDIS_URL) erros.push('REDIS_URL é obrigatório em produção (limites de tentativas e travas do totem).');
   // Valores do CI (1000) copiados para o servidor deixariam a força bruta por IP praticamente livre
   if (config.loginMaxTentativasIp > 200) erros.push('LOGIN_MAX_TENTATIVAS_IP acima de 200 não é aceito em produção.');

@@ -71,6 +71,8 @@ limit_req_zone $binary_remote_addr zone=login:10m rate=10r/m;
 # Escritas do totem (reservar, confirmar, identificar, cancelar): a API também limita por IP e por telefone (Redis);
 # aqui o nginx corta a enxurrada antes. Totem físico da recepção (todos no mesmo IP): aumente rate/burst
 limit_req_zone $binary_remote_addr zone=totem_escrita:10m rate=20r/m;
+# Teste grátis (cria empresa): poucas por minuto
+limit_req_zone $binary_remote_addr zone=trial:10m rate=2r/m;
 limit_req_status 429;
 
 # ---------------------------------------------------------------------------------------------------------------
@@ -89,14 +91,14 @@ server {
   add_header Content-Security-Policy "default-src 'self'; script-src 'self' https://challenges.cloudflare.com; frame-src https://challenges.cloudflare.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob: https://api.dicebear.com; media-src 'self'; connect-src 'self' wss://$host; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'" always;
 
   # Caminhos do portal interno: 404 seco. A mesma lista está em scripts/apresentacao.sh: mude nos dois
-  location ~* ^/(login|logout|rh|admin|painel|supervisor|recepcao|equipe|relatorios|tv|totem)(/|$) { return 404; }
+  location ~* ^/(login|logout|rh|admin|painel|supervisor|recepcao|equipe|relatorios|tv|totem|master)(/|$) { return 404; }
 
   # API pública do totem (catálogo, horários, reserva, sessão, webhook do pagamento)
   location ^~ /api/autoatendimento/ {
     limit_req zone=publico burst=30 nodelay;
     include snippets/gestao-proxy.conf;
     # Aninhada: o ^~ acima impede que uma location de regex de fora seja avaliada
-    location ~ ^/api/autoatendimento/(reservar-slot|confirmar-pagamento|identificar|cancelar-reserva)$ {
+    location ~* ^/api/autoatendimento/([a-z0-9-]+/)?(reservar-slot|confirmar-pagamento|identificar|cancelar-reserva)/?$ {
       limit_req zone=publico burst=30 nodelay;
       limit_req zone=totem_escrita burst=10 nodelay;
       include snippets/gestao-proxy.conf;
@@ -108,6 +110,15 @@ server {
   location ^~ /socket.io/ {
     include snippets/gestao-proxy.conf;
     proxy_read_timeout 70s;
+  }
+  # Marca da empresa no link público: só estas duas leituras (logo e nome)
+  location ^~ /api/uploads/empresas/ {
+    limit_except GET { deny all; }
+    include snippets/gestao-proxy.conf;
+  }
+  location = /api/empresa/login-tela {
+    limit_req zone=publico burst=30 nodelay;
+    include snippets/gestao-proxy.conf;
   }
   # Todo o resto da API (login, colaboradores, clientes, escala, relatórios, health...): 404
   location ^~ /api/ { return 404; }
@@ -148,12 +159,34 @@ server {
 
   include snippets/gestao-seguranca.conf;
   # Além do totem: previsão do tempo do painel (open-meteo) e som de chamada (mixkit)
-  add_header Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob: https://api.dicebear.com; media-src 'self' https://assets.mixkit.co; connect-src 'self' wss://$host https://api.open-meteo.com; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'" always;
+  add_header Content-Security-Policy "default-src 'self'; script-src 'self' https://challenges.cloudflare.com; frame-src https://challenges.cloudflare.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob: https://api.dicebear.com; media-src 'self' https://assets.mixkit.co; connect-src 'self' wss://$host https://api.open-meteo.com; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'" always;
 
   # Login: limite mais rígido na borda (o backend ainda conta tentativas por conta e por IP)
-  location = /api/login {
+  location ~* ^/api/login/?$ {
     limit_req zone=login burst=5 nodelay;
     include snippets/gestao-proxy.conf;
+  }
+  # Super Admin: tela /master (SPA) e API /api/master. Só no host do painel (o agendar. devolve 404 em /api/).
+  # Recomendado: Cloudflare Access restrito ao seu e-mail na frente de /master e /api/master
+  location ^~ /api/master/ {
+    include snippets/gestao-proxy.conf;
+    client_max_body_size 64k;
+    location ~* ^/api/master/login/?$ {
+      limit_req zone=login burst=5 nodelay;
+      include snippets/gestao-proxy.conf;
+    }
+    # Logo e capa do login: até 2 MB (a API confere e responde com mensagem própria acima disso)
+    location ~ ^/api/master/empresas/[^/]+/imagem/ {
+      include snippets/gestao-proxy.conf;
+      client_max_body_size 3m;
+    }
+  }
+  location ^~ /master { try_files $uri /index.html; }
+  # Página pública /kore (SPA, cai no location /) e o auto-cadastro do teste grátis
+  location ~* ^/api/publico/trial/?$ {
+    limit_req zone=trial burst=3 nodelay;
+    include snippets/gestao-proxy.conf;
+    client_max_body_size 16k;
   }
   location /api/ {
     include snippets/gestao-proxy.conf;

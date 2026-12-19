@@ -6,6 +6,7 @@
 #   15 3 * * * /var/www/kore-gestao/scripts/backup-postgres.sh >> /var/backups/kore-gestao/backup.log 2>&1
 #
 # Variáveis: ENV_FILE (padrão /var/www/kore-gestao/.env, de onde vem DATABASE_URL), PASTA_BACKUP
+# O dump precisa da role dona (kore_migrator, BYPASSRLS): com a kore_app o RLS da multiempresa esconderia as linhas.
 #   (padrão /var/backups/kore-gestao, criada com permissão 700), DIAS_RETENCAO (padrão 14),
 #   RCLONE_REMOTE (opcional, ex.: r2:kore-backups/gestao; configure antes com "rclone config" como o mesmo usuário).
 set -euo pipefail

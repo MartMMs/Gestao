@@ -52,6 +52,14 @@ test('supervisor gera a escala com turno padrão: Timeline sem "s/ turno", Horas
     await modal.getByRole('option', { name: new RegExp(nome) }).click();
     await expect(modal.getByRole('button', { name: 'Gerar Escala' })).toBeDisabled(); // turno é obrigatório
     await modal.getByLabel('Turno padrão').selectOption({ label: `${turno.nome} · ${turno.inicio}–${turno.fim}` });
+    // A equipe muda em outro aparelho com a janela aberta: o que já foi escolhido aqui continua
+    const recarga = page.waitForResponse((r) => new URL(r.url()).pathname.endsWith('/colaboradores') && r.request().method() === 'GET');
+    const outro = await request.post(`${apiBase()}/colaboradores`, { headers: admin, data: { nome: `Escala Outro ${s}`, email: `outro.${s}@teste.com`, senha: `Provisoria!${s}9`, especialidade: 'Massagem' } });
+    expect(outro.status(), await outro.text()).toBe(201);
+    await (await recarga).finished();
+    await request.delete(`${apiBase()}/colaboradores/${(await outro.json()).id}`, { headers: admin });
+    await page.waitForTimeout(500); // a lista nova chega à tela
+    await expect(modal.getByLabel('Turno padrão')).toHaveValue(`${turno.inicio}-${turno.fim}`);
     await modal.getByRole('button', { name: 'Gerar Escala' }).click();
     await expect(page.getByText('Escala gerada com sucesso.')).toBeVisible();
 

@@ -46,7 +46,7 @@ function Folha({ titulo, aoFechar, rodape, children }: { titulo: string; aoFecha
   const tituloId = useId();
   useModal(true, aoFechar);
   return createPortal(
-    <div className="fixed inset-0 bg-black/50 flex items-stretch sm:items-center justify-center z-70 sm:p-4" onMouseDown={(e) => { if (e.target === e.currentTarget) aoFechar(); }}>
+    <div className="fixed inset-0 bg-black/65 backdrop-blur-[2px] flex items-stretch sm:items-center justify-center z-70 sm:p-4" onMouseDown={(e) => { if (e.target === e.currentTarget) aoFechar(); }}>
       <div role="dialog" aria-modal="true" aria-labelledby={tituloId} className="bg-surface-container-lowest sm:rounded-3xl shadow-xl w-full max-w-lg h-dvh sm:h-auto sm:max-h-[90vh] flex flex-col border border-outline-variant/20 overflow-hidden">
         <div className="px-4 sm:px-6 py-3 border-b border-outline-variant/20 flex items-center justify-between gap-2 shrink-0">
           <h2 id={tituloId} className="text-lg font-headline text-primary">{titulo}</h2>

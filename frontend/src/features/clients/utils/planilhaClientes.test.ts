@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { lerCsv, matrizParaClientes, tipoDaPlanilha } from './planilhaClientes';
+import { clientesParaCsv, lerCsv, matrizParaClientes, tipoDaPlanilha } from './planilhaClientes';
 
 describe('tipoDaPlanilha', () => {
   const arquivo = (name: string, type: string, size = 10) => ({ name, type, size });
@@ -53,5 +53,12 @@ describe('matrizParaClientes', () => {
   });
   it('limita a 500 linhas', () => {
     expect(() => matrizParaClientes([['Nome'], ...Array.from({ length: 501 }, () => ['Ana'])])).toThrow(/Máximo de 500/);
+  });
+});
+
+describe('clientesParaCsv', () => {
+  it('escapa aspas e neutraliza fórmula', () => {
+    const csv = clientesParaCsv([{ nome: '=HYPERLINK("x")', telefone: '11' }]);
+    expect(csv.split('\r\n')[1]).toBe('"\'=HYPERLINK(""x"")";"11";"";""');
   });
 });

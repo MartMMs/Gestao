@@ -44,6 +44,8 @@ export const prepararCliente = <T extends ClienteBase>(cliente: T, req: Request,
     telefone: veTelefone ? cliente.telefone : mascararTelefone(cliente.telefone),
     // E-mail não tem máscara útil: só a supervisão vê
     ...('email' in cliente ? { email: null } : {}),
+    // Aniversário: só quem cadastra (recepção e supervisão)
+    ...('dataNascimento' in cliente && !veTelefone ? { dataNascimento: null } : {}),
     observacao: veSaude ? cliente.observacao : null,
     // Bloqueio do agendamento online é assunto da gestão (admin e supervisão)
     ...('bloqueadoAutoatendimento' in cliente ? { bloqueadoAutoatendimento: undefined, bloqueadoMotivo: undefined, bloqueadoEm: undefined } : {}),

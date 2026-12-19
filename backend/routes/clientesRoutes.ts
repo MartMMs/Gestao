@@ -19,7 +19,7 @@ import { getEmpresaConfig } from '../services/configService';
 import { gravarFichaNoAto } from '../services/formularioService';
 import { alertasVigentes } from '../../shared/formularioAnamnese';
 import { formatarDataHoraBR as formatarDataHora } from '../../shared/datasBR';
-import { MAX_LINHAS_IMPORTACAO, MENSAGEM_EMAIL_INVALIDO, emailValido, erroNomeCliente, lerCliente, limparTexto, validarImportacao, type DadosCliente } from '../../shared/clientes';
+import { MAX_LINHAS_IMPORTACAO, MENSAGEM_EMAIL_INVALIDO, emailValido, lerDataNascimento, erroNomeCliente, lerCliente, limparTexto, validarImportacao, type DadosCliente } from '../../shared/clientes';
 import { LIMITE_OBSERVACAO, MENSAGEM_CPF_INVALIDO, MENSAGEM_TELEFONE_INVALIDO, apenasDigitos, cpfValido, normalizarNome, normalizarTelefone, normalizarTexto, telefoneValido, valorMascarado } from '../../shared/validadores';
 
 
@@ -91,7 +91,7 @@ export function createClientesRouter(notificar: Notificar) {
   // Grava clientes já validados, todos ou nenhum. Pega as travas de nome e de CPF antes de reler a base (outro
   // cadastro pode ter entrado depois da validação), em ordem fixa para dois envios simultâneos não se cruzarem
   const gravarClientes = (
-    lista: Array<DadosCliente & { naoReceberWhatsapp?: boolean }>, observacao: string | null = null,
+    lista: Array<DadosCliente & { naoReceberWhatsapp?: boolean; dataNascimento?: Date | null }>, observacao: string | null = null,
     depois?: (tx: Prisma.TransactionClient, criados: Array<{ id: string; codigo: number | null }>) => Promise<void>,
   ) => transacaoComTravas(async (tx) => {
     for (const nome of [...new Set(lista.map((d) => normalizarNome(d.nome)))].sort()) await travarNomeCliente(tx, nome);
@@ -112,11 +112,13 @@ export function createClientesRouter(notificar: Notificar) {
       }
       const { dados, erros } = lerCliente(req.body ?? {});
       if (erros.length) return res.status(400).json({ erro: erros[0].mensagem, erros });
+      const dataNascimento = lerDataNascimento(req.body?.dataNascimento);
+      if (dataNascimento && 'erro' in dataNascimento) return res.status(400).json({ erro: dataNascimento.erro });
       const observacao = typeof req.body?.observacao === 'string' ? req.body.observacao.slice(0, LIMITE_OBSERVACAO) : '';
       if (forjaFichaDoTotem(observacao, null)) return res.status(400).json({ erro: MENSAGEM_FICHA_TOTEM_RESERVADA });
       const exigir = (await getEmpresaConfig()).exigirAnamnese && !temFichaAnamnese(observacao);
       // Ficha do formulário configurável na mesma transação: sem ela (quando exigida), o cliente não é criado
-      const [criado] = await gravarClientes([{ ...dados, naoReceberWhatsapp: req.body?.naoReceberWhatsapp === true }], observacao || null, async (tx, [novo]) => {
+      const [criado] = await gravarClientes([{ ...dados, naoReceberWhatsapp: req.body?.naoReceberWhatsapp === true, dataNascimento: dataNascimento ?? null }], observacao || null, async (tx, [novo]) => {
         if ((await gravarFichaNoAto(tx, req, novo, req.body?.respostasFicha)) === 'sem_ficha' && exigir) {
           throw new HttpError(400, MENSAGEM_ANAMNESE_OBRIGATORIA, CODIGO_ANAMNESE_OBRIGATORIA);
         }
@@ -222,6 +224,12 @@ export function createClientesRouter(notificar: Notificar) {
       }
       // LGPD: o pedido de não receber lembretes vale assim que a recepção ou a supervisão registra
       if (gerencia && typeof req.body?.naoReceberWhatsapp === 'boolean') dados.naoReceberWhatsapp = req.body.naoReceberWhatsapp;
+      // Aniversário: recepção e supervisão (mesmo nível do telefone)
+      if (gerencia) {
+        const nascimento = lerDataNascimento(req.body?.dataNascimento);
+        if (nascimento && 'erro' in nascimento) return res.status(400).json({ erro: nascimento.erro });
+        if (nascimento !== undefined) dados.dataNascimento = nascimento;
+      }
       if (gerencia && telefone !== undefined && !valorMascarado(telefone)) {
         if (telefone && !telefoneValido(telefone)) return res.status(400).json({ erro: MENSAGEM_TELEFONE_INVALIDO });
         dados.telefone = normalizarTelefone(telefone) || null;

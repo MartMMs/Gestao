@@ -105,7 +105,7 @@ export function StepCatalog({
           <span className="material-symbols-outlined absolute left-3 top-1/2 -translate-y-1/2 text-on-surface-variant text-[18px]">
             search
           </span>
-          <input
+          <input autoComplete="off"
             type="text"
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
@@ -159,6 +159,7 @@ export function StepCatalog({
               role="button"
               tabIndex={0}
               aria-pressed={isSelected}
+              aria-label={`${isSelected ? 'Remover' : 'Adicionar'} ${service.nome}, ${formatarReais(service.preco)}, ${duracaoServico(service)} minutos`}
               whileHover={{ y: -3 }}
               transition={{ duration: 0.2 }}
               onClick={() => handleCardClick(service)}
@@ -203,10 +204,10 @@ export function StepCatalog({
                     {service.precoPorPessoa ? ' · preço por pessoa' : ''}
                   </p>
                 )}
-                <p className="text-xs text-on-surface-variant font-body line-clamp-2 mb-3 leading-relaxed">
-                  {service.descricao ||
-                    'Experiência exclusiva com profissionais qualificados e atendimento de excelência.'}
-                </p>
+                {/* Sem descrição cadastrada, nada: texto inventado parece promessa da casa */}
+                {service.descricao && (
+                  <p className="text-xs text-on-surface-variant font-body line-clamp-2 mb-3 leading-relaxed">{service.descricao}</p>
+                )}
               </div>
 
               <div className="pt-3 border-t border-outline-variant/15 flex items-center justify-between">

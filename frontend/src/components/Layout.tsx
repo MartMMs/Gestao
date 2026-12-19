@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
+import { MarcaEmpresa } from './MarcaEmpresa';
 import { Role } from '../types';
 import { motion, AnimatePresence } from 'motion/react';
 import { LinksDocumentosLegais } from './DocumentosLegais';
@@ -16,33 +17,31 @@ interface LayoutProps {
   isDarkMode?: boolean;
   toggleTheme?: () => void;
   companyName?: string;
-  companyIcon?: string;
+  companyLogo?: string | null;
 }
 
 // Telas que cada papel pode abrir pelo seletor do topo
 const VISOES_POR_PAPEL: Record<Role, Array<[Role | 'tv' | 'autoatendimento', string]>> = {
-  admin: [['admin', 'Painel Administrador'], ['supervisor', 'Visão Operacional (Supervisor)'], ['collaborator', 'Portal do Colaborador'], ['tv', 'Painel de TV (Recepção)'], ['autoatendimento', 'Autoatendimento (Totem)']],
+  // `admin` legado: a sessão já chega como supervisor (AuthContext); fica aqui só pelo tipo
+  admin: [['supervisor', 'Portal do Supervisor']],
   supervisor: [['supervisor', 'Portal do Supervisor'], ['collaborator', 'Portal do Colaborador'], ['tv', 'Painel de TV (Recepção)'], ['autoatendimento', 'Autoatendimento (Totem)']],
   // Recepção e profissional não trocam de tela pelo seletor (App só deixa admin e supervisão trocar)
   receptionist: [['receptionist', 'Portal da Recepção']],
   collaborator: [['collaborator', 'Portal do Colaborador']],
 };
 
-export function Layout({ children, userName, userRole, activeView, onViewChange, onOpenUpcomingAppointments, upcomingAppointmentsCount = 0, onLogout, isDarkMode, toggleTheme, companyName, companyIcon }: LayoutProps) {
+export function Layout({ children, userName, userRole, activeView, onViewChange, onOpenUpcomingAppointments, upcomingAppointmentsCount = 0, onLogout, isDarkMode, toggleTheme, companyName, companyLogo }: LayoutProps) {
   const visoesDisponiveis = VISOES_POR_PAPEL[userRole];
   const podeAlternarVisao = visoesDisponiveis.length > 1;
 
   return (
     <div translate="no" className="notranslate min-h-screen flex flex-col bg-surface text-on-surface font-body antialiased transition-colors duration-300">
       {/* TopAppBar */}
-      <header className="bg-surface/80 backdrop-blur-md font-headline text-on-surface sticky top-0 z-50 shadow-sm flex flex-wrap justify-between items-center gap-2 w-full px-4 sm:px-8 py-3 sm:py-4 max-w-full">
+      <header className="bg-surface/80 backdrop-blur-md font-body text-on-surface sticky top-0 z-50 shadow-sm flex flex-wrap justify-between items-center gap-2 w-full px-4 sm:px-8 py-3 sm:py-4 max-w-full">
         <div className="flex items-center gap-2.5 sm:gap-4 min-w-0">
-          {/* Espaço para a sua Logo */}
-          <div className="w-10 h-10 sm:w-11 sm:h-11 bg-primary-container rounded-xl flex items-center justify-center overflow-hidden border border-primary/20 shrink-0 shadow-sm">
-            <span className="material-symbols-outlined text-primary text-2xl">{companyIcon || 'storefront'}</span>
-          </div>
-          <span className="hidden md:block text-2xl font-serif italic text-primary">
-            {companyName || 'OmniGestão'}
+          <MarcaEmpresa nome={companyName || 'Empresa'} logoUrl={companyLogo} />
+          <span className="hidden md:block font-body text-lg font-semibold tracking-tight text-on-surface truncate">
+            {companyName}
           </span>
         </div>
         <div className="flex flex-wrap items-center justify-end gap-2 sm:gap-4 min-w-0">
@@ -96,32 +95,31 @@ export function Layout({ children, userName, userRole, activeView, onViewChange,
               </button>
             )}
             <span className="text-sm font-bold text-primary hidden md:block">{userName}</span>
-            <button 
-              onClick={onLogout} 
-              className="material-symbols-outlined text-on-surface-variant hover:bg-error-container/20 hover:text-error p-2 rounded-full transition-all" 
-              title="Sair"
+            <button
+              type="button"
+              onClick={onLogout}
+              aria-label="Sair da conta"
+              title="Sair da conta"
+              className="text-on-surface-variant hover:bg-error-container/20 hover:text-error p-2 rounded-full transition-all flex"
             >
-              logout
+              <span className="material-symbols-outlined" aria-hidden="true">logout</span>
             </button>
           </div>
         </div>
       </header>
 
 
-      <main className="grow flex flex-col items-center px-4 py-12 md:py-16">
+      <main className="grow flex flex-col items-center px-4 py-6 md:py-8">
         {children}
       </main>
 
       {/* Footer */}
       <footer className="py-12 px-8 flex flex-col md:flex-row justify-between items-center gap-8 text-on-surface-variant text-[11px] font-medium uppercase tracking-widest border-t border-outline-variant/10 font-body">
         <div className="flex items-center gap-3">
-          <span className="font-serif italic text-lg text-primary normal-case tracking-normal">{companyName || 'OmniGestão'}</span>
-          <span className="opacity-40">|</span>
-          <span>Sistema Interno</span>
+          <span className="text-sm font-semibold text-on-surface normal-case tracking-tight">{companyName}</span>
         </div>
         <div className="flex flex-wrap items-center justify-center gap-x-10 gap-y-3">
           <LinksDocumentosLegais />
-          <span className="text-on-surface-variant">Uso Exclusivo para Colaboradores</span>
           <ByKoreBadge />
         </div>
       </footer>

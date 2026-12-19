@@ -5,7 +5,7 @@
 
 @theme {
   /* Base & Surface */
-  --color-background: #F5F5F4;
+  --color-background: #F6F5F4;
   --color-surface: #ffffff;
   --color-surface-dim: #E7E5E4;
   --color-surface-bright: #ffffff;
@@ -17,21 +17,21 @@
   --color-surface-container-highest: #D6D3D1;
 
   /* Primary, Secondary, Tertiary */
-  --color-primary: #4d6f39;
-  --color-primary-dim: #3e5a2d;
-  --color-primary-container: #cef7b4;
-  --color-primary-fixed: #cef7b4;
-  --color-primary-fixed-dim: #b3d99a;
-  --color-secondary: #735b3a;
-  --color-secondary-dim: #664f2f;
-  --color-secondary-container: #feddb3;
-  --color-secondary-fixed: #feddb3;
-  --color-secondary-fixed-dim: #efd0a6;
-  --color-tertiary: #4e6458;
-  --color-tertiary-dim: #43584c;
-  --color-tertiary-container: #def7e7;
-  --color-tertiary-fixed: #def7e7;
-  --color-tertiary-fixed-dim: #d0e8d9;
+  --color-primary: #9B1313;
+  --color-primary-dim: #CD1C18;
+  --color-primary-container: #FBE9E8;
+  --color-primary-fixed: #FBE9E8;
+  --color-primary-fixed-dim: #F4C7C5;
+  --color-secondary: #57534E;
+  --color-secondary-dim: #44403C;
+  --color-secondary-container: #F5F5F4;
+  --color-secondary-fixed: #F5F5F4;
+  --color-secondary-fixed-dim: #E7E5E4;
+  --color-tertiary: #57534E;
+  --color-tertiary-dim: #44403C;
+  --color-tertiary-container: #F5F5F4;
+  --color-tertiary-fixed: #F5F5F4;
+  --color-tertiary-fixed-dim: #E7E5E4;
 
   /* Text & Content ("On" Colors) */
   --color-on-background: #1C1917;
@@ -39,17 +39,17 @@
   /* stone-600: 7,0:1 sobre o fundo (o #78716C anterior dava 4,4:1, abaixo do mínimo AA de 4,5:1) */
   --color-on-surface-variant: #57534E;
   --color-on-primary: #ffffff;
-  --color-on-primary-container: #132107;
-  --color-on-primary-fixed: #132107;
-  --color-on-primary-fixed-variant: #365026;
-  --color-on-secondary: #fff8f2;
-  --color-on-secondary-container: #644e2e;
-  --color-on-secondary-fixed: #503c1d;
-  --color-on-secondary-fixed-variant: #6f5836;
-  --color-on-tertiary: #e7ffef;
-  --color-on-tertiary-container: #4a5f53;
-  --color-on-tertiary-fixed: #384c41;
-  --color-on-tertiary-fixed-variant: #54695d;
+  --color-on-primary-container: #38000A;
+  --color-on-primary-fixed: #38000A;
+  --color-on-primary-fixed-variant: #7A0F0F;
+  --color-on-secondary: #ffffff;
+  --color-on-secondary-container: #44403C;
+  --color-on-secondary-fixed: #292524;
+  --color-on-secondary-fixed-variant: #57534E;
+  --color-on-tertiary: #ffffff;
+  --color-on-tertiary-container: #44403C;
+  --color-on-tertiary-fixed: #292524;
+  --color-on-tertiary-fixed-variant: #57534E;
   --color-on-error: #fff7f6;
   --color-on-error-container: #6e0a12;
 
@@ -61,10 +61,11 @@
   --color-error-dim: #67040d;
   --color-inverse-on-surface: #F5F5F4;
   --color-inverse-surface: #292524;
-  --color-inverse-primary: #b3d99a;
-  --color-surface-tint: #4d6f39; /* Often same as primary */
+  --color-inverse-primary: #F4C7C5;
+  --color-surface-tint: #9B1313; /* Often same as primary */
 
-  --font-headline: "Noto Serif", serif;
+  /* Títulos em sans (Manrope), como o resto: o serifado antigo brigava com a marca */
+  --font-headline: "Manrope", sans-serif;
   --font-body: "Manrope", sans-serif;
   --font-label: "Manrope", sans-serif;
 }
@@ -80,29 +81,37 @@
 
   /* 🌙 PALETA DO MODO ESCURO (Tailwind v4) */
   :root.dark, .dark {
-    --color-surface: #1c1917;
-    --color-surface-container-lowest: #0c0a09;
-    --color-surface-container-low: #171412;
-    --color-surface-container: #292524;
-    --color-surface-container-high: #44403c;
-    --color-surface-container-highest: #57534e;
-    --color-on-surface: #f5f5f4;
-    /* #bcb6b1: 8,7:1 no fundo e 5,1:1 no container-high, mas distinto do texto principal (#d6d3d1 ficava a 1,37:1 dele) */
-    --color-on-surface-variant: #bcb6b1;
-    --color-outline: #a8a29e;
-    --color-outline-variant: #78716c;
-    --color-primary: #b3d99a;
-    /* hover dos botões primários: mais claro que o primary no escuro (o #3e5a2d do claro dava 2,2:1 com o texto) */
-    --color-primary-dim: #9cc583;
-    --color-on-primary: #132107;
-    --color-primary-container: #365026;
-    --color-on-primary-container: #cef7b4;
-    --color-background: #1c1917;
-    --color-on-background: #f5f5f4;
+    --color-surface: #151012;
+    --color-surface-container-lowest: #0C090A;
+    --color-surface-container-low: #110D0E;
+    --color-surface-container: #1E1619;
+    --color-surface-container-high: #2A1F22;
+    --color-surface-container-highest: #3A2D31;
+    --color-on-surface: #F5F5F4;
+    --color-on-surface-variant: #A8A29E;
+    --color-outline: #8A817D;
+    --color-outline-variant: #2A1F22;
+    /* Destaque Kore no escuro: #CD1C18, hover #9B1313; texto branco (4,6:1 e 8,3:1) */
+    --color-primary: #CD1C18;
+    --color-primary-dim: #9B1313;
+    --color-on-primary: #ffffff;
+    --color-primary-container: #38000A;
+    --color-on-primary-container: #FBE9E8;
+    --color-secondary-container: #2A1F22;
+    --color-on-secondary-container: #E7E5E4;
+    --color-tertiary-container: #2A1F22;
+    --color-on-tertiary-container: #E7E5E4;
+    --color-background: #0C090A;
+    --color-on-background: #F5F5F4;
   }
+
   
+  /* Central Master: só sans-serif (os títulos também) */
+  .kore-master-scope h1, .kore-master-scope h2, .kore-master-scope h3, .kore-master-scope .font-headline { font-family: var(--font-body); }
   h1, h2, h3, h4, h5, h6, .font-serif {
     font-family: var(--font-headline);
+    font-style: normal;
+    letter-spacing: -0.01em;
   }
 }
 
@@ -133,37 +142,95 @@ html:not(.icones-ok) .material-symbols-outlined {
 ::-webkit-scrollbar-thumb { background: var(--color-outline-variant); border-radius: 10px; }
 ::-webkit-scrollbar-thumb:hover { background: var(--color-outline); }
 
-/* Destaque do painel da TV (fundo sempre escuro): o verde original, ou um tom claro da cor escolhida pelo admin */
-:root { --tv-acento: #afefdd; --tv-fundo: #001410; }
-
-/* Cor escolhida pelo admin (--brand no <html>): deriva todos os tons de "primary", inclusive no modo escuro */
-:root[style*="--brand"] {
-  --tv-acento: color-mix(in oklab, var(--brand) 40%, white);
-  --tv-fundo: color-mix(in oklab, var(--brand) 12%, #050505);
-  --color-primary: var(--brand);
-  --color-primary-dim: color-mix(in oklab, var(--brand) 80%, black);
-  --color-primary-container: color-mix(in oklab, var(--brand) 20%, white);
-  --color-primary-fixed: color-mix(in oklab, var(--brand) 20%, white);
-  --color-primary-fixed-dim: color-mix(in oklab, var(--brand) 40%, white);
-  --color-on-primary: #ffffff;
-  --color-on-primary-container: color-mix(in oklab, var(--brand) 35%, black);
-  --color-surface-tint: var(--brand);
-}
-:root.dark[style*="--brand"] {
-  --color-primary: color-mix(in oklab, var(--brand) 55%, white);
-  --color-primary-dim: color-mix(in oklab, var(--brand) 45%, white);
-  --color-on-primary: color-mix(in oklab, var(--brand) 30%, black);
-  --color-primary-container: color-mix(in oklab, var(--brand) 45%, black);
-  --color-on-primary-container: color-mix(in oklab, var(--brand) 20%, white);
-}
+/* Destaque do painel da TV (fundo sempre escuro): tom claro do vermelho Kore */
+:root { --tv-acento: #F4C7C5; --tv-fundo: #0C090A; }
 
 /* Microanimações: clique nos botões do totem e abertura de janelas (150–200 ms; desligadas com movimento reduzido) */
 .totem-toque button { transition: transform 150ms ease-out; }
 .totem-toque button:not(:disabled):active { transform: scale(0.98); }
-@keyframes abrir-janela { from { opacity: 0; transform: scale(0.97); } to { opacity: 1; transform: scale(1); } }
-[role='dialog'], [role='alertdialog'] { animation: abrir-janela 180ms ease-out; }
+@keyframes abrir-janela { from { opacity: 0; transform: translateY(6px) scale(0.99); } to { opacity: 1; transform: none; } }
+[role='dialog'], [role='alertdialog'] { animation: abrir-janela 200ms ease-out; }
+/* Entrada suave de blocos, abas e menus (fade + 6px) */
+@keyframes entrar-suave { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+.entrar-suave, [role='tabpanel'] { animation: entrar-suave 220ms ease-out; }
+/* Skeleton com brilho passando (no lugar de "Carregando...") */
+@keyframes shimmer { from { background-position: 150% 0; } to { background-position: -50% 0; } }
+.skeleton { border-radius: 6px; background: linear-gradient(90deg, rgb(120 113 108 / 0.12) 25%, rgb(120 113 108 / 0.24) 50%, rgb(120 113 108 / 0.12) 75%); background-size: 200% 100%; animation: shimmer 1.3s linear infinite; }
 @media (prefers-reduced-motion: reduce) {
   .totem-toque button { transition: none; }
   .totem-toque button:not(:disabled):active { transform: none; }
-  [role='dialog'], [role='alertdialog'] { animation: none; }
+  [role='dialog'], [role='alertdialog'], .entrar-suave, [role='tabpanel'], .skeleton, .kore-cta, .kore-btn-sec { animation: none; transition: none; }
+  .kore-cta:active, .kore-btn-sec:active { transform: none; }
 }
+
+/* Toque no celular: todo controle tem pelo menos 44px de altura. Em @layer base para um min-h-* explícito
+   do componente continuar valendo. Interruptores (role=switch) ficam de fora: a área de toque é a linha com o rótulo */
+@layer base {
+  @media (max-width: 639px) {
+    button:not([role="switch"]), select, [role="tab"],
+    input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="hidden"]):not([type="range"]) {
+      min-height: 44px;
+    }
+  }
+}
+
+/* Paleta oficial da marca Kore (Chili Spice, regra 60-30-10). Só nas telas da Kore: landing /kore, login global,
+   capa padrao_kore e .kore-master-scope. Os painéis das empresas usam a cor própria (--brand) e não leem estes tokens.
+   --kore-soft só como texto/ícone sobre --kore-deep, ou com 15-20% de opacidade em fundo de ícone/selo no claro */
+:root {
+  --kore-accent: #9B1313;
+  /* Ação principal (aliases oficiais): hover/active; no escuro os papéis se invertem (.dark abaixo) */
+  --kore-primary: #9B1313; --kore-primary-hover: #CD1C18; --kore-primary-active: #7F0F0F;
+  --kore-accent-bright: #CD1C18;
+  --kore-deep: #38000A;
+  --kore-soft: #FFA896;
+  --kore-bg: #FAFAFA; --kore-surface: #FFFFFF; --kore-border: #E7E5E4; --kore-text: #1C1917; --kore-muted: #57534E;
+  --kore-dark-bg: #0C090A; --kore-dark-surface: #151012; --kore-dark-border: #2A1F22; --kore-dark-text: #F5F5F4; --kore-dark-muted: #A8A29E;
+}
+/* CTA principal da Kore: accent no claro, accent-bright no hover */
+.kore-cta { background: linear-gradient(180deg, #9B1313 0%, #861010 100%); color: #FFFFFF; box-shadow: 0 1px 2px rgb(56 0 10 / 0.18); transition: all 150ms ease-out; }
+.kore-cta:hover:not(:disabled) { background: #CD1C18; box-shadow: 0 2px 6px rgb(56 0 10 / 0.25); }
+.kore-cta:focus-visible, .kore-btn-sec:focus-visible { outline: none; box-shadow: 0 0 0 1px #FFFFFF, 0 0 0 3px rgb(155 19 19 / 0.3); }
+.kore-cta:active:not(:disabled), .kore-btn-sec:active:not(:disabled) { transform: scale(0.98); }
+.kore-btn-sec { background: var(--k-sec, #FFFFFF); border: 1px solid var(--k-borda, #E7E5E4); color: var(--k-texto, #1C1917); transition: all 150ms ease-out; }
+.kore-btn-sec:hover:not(:disabled) { border-color: var(--k-sec-borda-hover, rgb(155 19 19 / 0.35)); background: var(--k-sec-hover, rgb(255 168 150 / 0.12)); color: var(--k-sec-texto-hover, #38000A); }
+
+/* Blindagem contra o ambiente do aparelho (fora de @layer: vence as classes do Tailwind sem !important) */
+/* Tema explícito: o modo escuro forçado do navegador não inverte telas claras; o escuro do painel declara dark */
+html { color-scheme: light; scrollbar-gutter: stable; } /* a barra some sob o modal sem a página pular */
+html.dark { color-scheme: dark; }
+/* WebView do Instagram/WhatsApp e Safari iOS: 100vh passa da área visível e esconde os botões de baixo */
+.min-h-screen { min-height: 100vh; min-height: 100dvh; }
+.h-screen { height: 100vh; height: 100dvh; }
+/* Safari iOS dá zoom ao focar campo com fonte menor que 16px */
+@media (max-width: 639px) {
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]), select, textarea { font-size: max(16px, 1em); }
+}
+/* Autopreenchimento: o Chrome pinta o campo de azul/amarelo e quebra o contraste (sobretudo no escuro).
+   A transição longa mantém o fundo do próprio campo e o texto segue a cor do tema */
+input:-webkit-autofill, input:-webkit-autofill:hover, input:-webkit-autofill:focus, textarea:-webkit-autofill, select:-webkit-autofill {
+  -webkit-text-fill-color: currentColor;
+  caret-color: currentColor;
+  transition: background-color 600000s 0s, color 600000s 0s;
+}
+
+/* Escuro: texto/ícone na cor de destaque usa um tom claro do vermelho Kore (o #CD1C18 dá 3,6:1 no fundo, abaixo do AA);
+   fundos de botão continuam #CD1C18 com texto branco (5,6:1) */
+.dark .text-primary { color: #F47A76; }
+/* Títulos em tom neutro (claro #1C1917, escuro #F5F5F4): o vermelho fica para ações e marcações ativas */
+:is(h1, h2, h3).text-primary, .dark :is(h1, h2, h3).text-primary { color: var(--color-on-surface); font-weight: 600; }
+
+.dark { --kore-primary: #CD1C18; --kore-primary-hover: #9B1313; --kore-primary-active: #7F0F0F; }
+
+/* Componentes base em cascata: todo botão primário do app (bg-primary) ganha profundidade, foco e clique tátil */
+button.bg-primary { transition: background-color 150ms ease-out, box-shadow 150ms ease-out, transform 150ms ease-out; box-shadow: 0 1px 2px rgb(56 0 10 / 0.15); }
+button.bg-primary:hover:not(:disabled) { background-color: var(--color-primary-dim); box-shadow: 0 2px 6px rgb(56 0 10 / 0.22); }
+button.bg-primary:active:not(:disabled) { transform: scale(0.98); }
+/* Foco e campos em @layer base: utilitários do componente (focus:ring, borda de erro) continuam valendo */
+@layer base {
+  button:focus-visible, a:focus-visible { outline: 2px solid rgb(155 19 19 / 0.45); outline-offset: 2px; }
+  .dark button:focus-visible, .dark a:focus-visible { outline-color: rgb(255 168 150 / 0.6); }
+  input, select, textarea { transition: border-color 150ms ease-out, box-shadow 150ms ease-out; }
+  :where(input, select, textarea):focus-visible { border-color: var(--color-primary); }
+}
+@media (prefers-reduced-motion: reduce) { button.bg-primary { transition: none; } button.bg-primary:active:not(:disabled) { transform: none; } }

@@ -42,7 +42,7 @@ export function TrocarSenhaView() {
       <form onSubmit={enviar} noValidate className="w-full max-w-md space-y-6" aria-labelledby="trocar-senha-titulo">
         <div>
           <span className="material-symbols-outlined text-5xl mb-4 text-primary" aria-hidden="true">lock_reset</span>
-          <h1 id="trocar-senha-titulo" className="text-3xl font-serif italic mb-2">Crie a sua senha</h1>
+          <h1 id="trocar-senha-titulo" className="text-3xl font-semibold tracking-tight mb-2">Crie a sua senha</h1>
           <p className="text-sm text-on-surface-variant">
             {currentUser?.name ? `${currentUser.name.split(' ')[0]}, a` : 'A'} senha que você usou foi criada por outra pessoa.
             Escolha uma senha só sua para continuar.

@@ -25,7 +25,8 @@ const marca = () => `${Date.now()}`.replace(/\d/g, (d) => 'abcdefghij'[Number(d)
 
 // Mesma chave de travarChave (sha256, dois int32), mas como trava de sessão: dura até o teste soltar
 const chaveDaTrava = (chave: string) => {
-  const digest = crypto.createHash('sha256').update(chave).digest();
+  // Como no travarChave: a chave leva a empresa (as travas de uma empresa não esperam pelas de outra)
+  const digest = crypto.createHash('sha256').update(`00000000-0000-4000-8000-000000000001:${chave}`).digest();
   return [digest.readInt32BE(0), digest.readInt32BE(4)] as const;
 };
 

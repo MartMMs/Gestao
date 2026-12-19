@@ -145,7 +145,7 @@ export function SupervisorServicosTab({
   }, [editingServiceId]);
   const { token, currentUser } = useAuth();
   // Comissão é definida só pelo admin (o servidor recusa a alteração vinda de outro papel)
-  const podeEditarComissao = currentUser?.role === 'admin';
+  const podeEditarComissao = currentUser?.role === 'supervisor';
   const { data: empresa } = useCompanyConfig(token);
   const usarComissao = empresa?.usarComissao !== false;
   const alternarAtivo = useToggleServiceActive(token);
@@ -213,7 +213,7 @@ export function SupervisorServicosTab({
           </div>
           <div className="relative w-full md:max-w-xs">
             <span className="material-symbols-outlined absolute left-3 top-1/2 -translate-y-1/2 text-on-surface-variant text-[18px]">search</span>
-            <input
+            <input autoComplete="off"
               type="text"
               placeholder="Buscar serviço..."
               value={serviceSearchTerm}

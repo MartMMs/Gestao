@@ -141,14 +141,15 @@ test('tela: supervisão muda o horário, o administrador vê o mesmo e salvar a 
     const admin = await contexto.newPage();
     await admin.goto('/');
     await loginPelaTela(admin, CONTAS.admin);
-    await admin.getByRole('button', { name: /Empresa & Segmento/i }).click();
+    await admin.getByRole('button', { name: 'Configurações', exact: true }).click();
     const doAdmin = admin.getByRole('form', { name: 'Horário de funcionamento' });
     await expect(doAdmin.getByLabel('Fechamento')).toHaveValue('22:00');
     await expect(doAdmin.getByRole('button', { name: 'domingo' })).toHaveAttribute('aria-pressed', 'true');
 
     // O formulário da empresa (outra parte da mesma config) não regrava uma cópia antiga do horário
     await gravarConfirmando(request, { horaFechamento: '20:00' });
-    await admin.getByRole('button', { name: /Salvar Configurações da Empresa/i }).click();
+    await admin.getByRole('button', { name: 'Regras de atendimento' }).click();
+    await admin.getByRole('button', { name: /Salvar regras/i }).click();
     await expect.poll(async () => (await (await request.get(`${apiBase()}/empresa/config`)).json()).horaFechamento).toBe('20:00');
   } finally {
     await contexto.close();

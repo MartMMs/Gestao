@@ -108,7 +108,7 @@ export function FolgasDaEquipe({ planejamento, onSwapScaleDays }: {
       </ul>
 
       {trocando && (
-        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4" onMouseDown={(e) => { if (e.target === e.currentTarget && !salvando) setTrocando(null); }}>
+        <div className="fixed inset-0 z-50 bg-black/65 backdrop-blur-[2px] flex items-center justify-center p-4" onMouseDown={(e) => { if (e.target === e.currentTarget && !salvando) setTrocando(null); }}>
           <div role="dialog" aria-modal="true" aria-labelledby="troca-folga-titulo" className="bg-surface-container-lowest rounded-3xl p-6 w-full max-w-sm space-y-4 shadow-xl">
             <h3 id="troca-folga-titulo" className="text-lg font-bold text-on-surface">Trocar folga de {trocando.nome}</h3>
             <p className="text-sm text-on-surface-variant">A folga de {NOMES_DIA[datas.indexOf(trocando.data)].toLowerCase()} {formatarDataBR(trocando.data)} passa para o dia escolhido, e esse dia vira dia de trabalho no lugar.</p>

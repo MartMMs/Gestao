@@ -1,4 +1,5 @@
 import { formatarDataComDiaSemanaBR } from '@shared/datasBR';
+import { Carregando } from '../../../components/Carregando';
 import React, { useEffect, useState } from 'react';
 import { AutoatendimentoReservaSession } from '../../../types';
 import { formatPhone, formatCpf } from '../../../utils/formatters';
@@ -377,7 +378,7 @@ export function StepIdentification({ reservation, nomeEmpresa, segmento, whatsap
           <span className="text-xs text-on-surface-variant">Importante para sua segurança</span>
         </div>
         {campos === null ? (
-          <p className="text-xs text-on-surface-variant" role="status">Carregando perguntas...</p>
+          <Carregando rotulo="Carregando perguntas" linhas={2} />
         ) : (
           <CamposDinamicos
             idBase="totem-campo"
@@ -428,14 +429,15 @@ export function StepIdentification({ reservation, nomeEmpresa, segmento, whatsap
           <span>Alterar Horário</span>
         </button>
 
+        {fase !== 'documento' && (
         <button
           type="submit"
-          disabled={fase === 'documento'}
           className="w-full sm:w-auto px-8 py-3 rounded-xl font-bold text-xs uppercase tracking-[0.15em] bg-primary text-on-primary hover:bg-primary-dim transition-all shadow-sm flex items-center justify-center gap-2 active:scale-[0.98] disabled:opacity-40"
         >
           <span>{reservation.exigirPagamento === false ? 'Revisar e Confirmar' : 'Ir para Pagamento'}</span>
           <span className="material-symbols-outlined text-[18px]">{reservation.exigirPagamento === false ? 'task_alt' : 'payment'}</span>
         </button>
+        )}
       </div>
     </form>
   );

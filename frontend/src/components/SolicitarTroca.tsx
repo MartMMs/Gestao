@@ -110,7 +110,7 @@ export function SolicitarTroca({
   };
 
   return (
-    <div className="fixed inset-0 bg-black/55 backdrop-blur-sm z-[90] p-4 flex items-center justify-center" onMouseDown={(event) => { if (event.target === event.currentTarget) fecharComConfirmacao(); }}>
+    <div className="fixed inset-0 bg-black/65 backdrop-blur-[2px] z-[90] p-4 flex items-center justify-center" onMouseDown={(event) => { if (event.target === event.currentTarget) fecharComConfirmacao(); }}>
       <motion.div
         role="dialog"
         aria-modal="true"

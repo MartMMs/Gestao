@@ -51,7 +51,7 @@ export function SupervisorEquipeTab({ employees, onAddEmployee, onDeleteEmployee
   const [newEmpHabilidades, setNewEmpHabilidades] = useState<string[]>([]);
   const [newEmpRole, setNewEmpRole] = useState<Role>('collaborator');
   const { currentUser, token } = useAuth();
-  const podeGerenciarSupervisores = currentUser?.role === 'admin';
+  const podeGerenciarSupervisores = currentUser?.role === 'supervisor';
   const [newEmpDiasTrabalho, setNewEmpDiasTrabalho] = useState<string[]>(['1','2','3','4','5','6']);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [editingEmployeeId, setEditingEmployeeId] = useState<string | null>(null);
@@ -305,7 +305,7 @@ export function SupervisorEquipeTab({ employees, onAddEmployee, onDeleteEmployee
             <div className="flex flex-col md:flex-row md:items-center gap-3 justify-between">
               <div className="relative w-full md:w-80">
                 <span className="material-symbols-outlined absolute left-3 top-1/2 -translate-y-1/2 text-on-surface-variant text-[18px]">search</span>
-                <input
+                <input autoComplete="off"
                   type="text"
                   value={searchTerm}
                   onChange={e => { setSearchTerm(e.target.value); setEmployeeCurrentPage(1); }}
@@ -334,7 +334,7 @@ export function SupervisorEquipeTab({ employees, onAddEmployee, onDeleteEmployee
                       <h4 className="text-sm font-bold text-on-surface truncate">{emp.name}</h4>
                       {/* Função de acesso visível: dá para saber quem é supervisor ou recepção sem abrir o cadastro */}
                       <span className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold uppercase tracking-widest ${emp.role === 'admin' || emp.role === 'supervisor' ? 'bg-primary/15 text-primary' : emp.role === 'receptionist' ? 'bg-amber-500/15 text-amber-700' : 'bg-surface-container text-on-surface-variant'}`}>
-                        {emp.role === 'admin' ? 'Admin' : emp.role === 'supervisor' ? 'Supervisor' : emp.role === 'receptionist' ? 'Recepção' : 'Colaborador'}
+                        {emp.role === 'admin' ? 'Supervisor' : emp.role === 'supervisor' ? 'Supervisor' : emp.role === 'receptionist' ? 'Recepção' : 'Colaborador'}
                       </span>
                     </div>
                     <p className="text-xs text-on-surface-variant truncate">{[emp.usuario, emp.email].filter(Boolean).join(' · ')}</p>
@@ -409,7 +409,7 @@ export function SupervisorEquipeTab({ employees, onAddEmployee, onDeleteEmployee
       )}
 
       {showEmployeeForm && (
-        <div className="fixed inset-0 bg-black/55 backdrop-blur-sm z-50 p-4 flex items-center justify-center" onMouseDown={(event) => { if (event.target === event.currentTarget) fecharForm(); }}>
+        <div className="fixed inset-0 bg-black/65 backdrop-blur-[2px] z-50 p-4 flex items-center justify-center" onMouseDown={(event) => { if (event.target === event.currentTarget) fecharForm(); }}>
           <motion.div initial={{ opacity: 0, scale: 0.95, y: 10 }} animate={{ opacity: 1, scale: 1, y: 0 }} className="bg-surface-container-low rounded-3xl border border-outline-variant/10 shadow-2xl w-full max-w-lg max-h-[88vh] flex flex-col overflow-hidden" role="dialog" aria-modal="true" aria-label={editingEmployeeId ? 'Editar Colaborador' : 'Criar Usuário'} onMouseDown={(event) => event.stopPropagation()}>
             {/* Header fixo */}
             <div className="flex items-center justify-between px-6 py-4 border-b border-outline-variant/15 shrink-0">
@@ -422,7 +422,7 @@ export function SupervisorEquipeTab({ employees, onAddEmployee, onDeleteEmployee
               <div className="flex-1 overflow-y-auto px-6 py-4 space-y-3 custom-scrollbar">
                 <div>
                   <label htmlFor="emp-nome" className="block text-[11px] font-bold uppercase tracking-widest text-on-surface-variant mb-1">Nome</label>
-                  <input id="emp-nome" required type="text" value={newEmpName} onChange={e => setNewEmpName(e.target.value)} placeholder="Nome" className="w-full bg-surface-container-lowest border border-outline-variant/20 rounded-xl p-3 text-sm" />
+                  <input autoComplete="off" id="emp-nome" required type="text" value={newEmpName} onChange={e => setNewEmpName(e.target.value)} placeholder="Nome" className="w-full bg-surface-container-lowest border border-outline-variant/20 rounded-xl p-3 text-sm" />
                 </div>
                 <div>
                   <label htmlFor="emp-usuario" className="block text-[11px] font-bold uppercase tracking-widest text-on-surface-variant mb-1">Usuário de acesso</label>
@@ -431,7 +431,7 @@ export function SupervisorEquipeTab({ employees, onAddEmployee, onDeleteEmployee
                 </div>
                 <div>
                   <label htmlFor="emp-email" className="block text-[11px] font-bold uppercase tracking-widest text-on-surface-variant mb-1">E-mail (opcional)</label>
-                  <input id="emp-email" type="email" value={newEmpEmail} onChange={e => setNewEmpEmail(e.target.value)} placeholder="E-mail (opcional)" className="w-full bg-surface-container-lowest border border-outline-variant/20 rounded-xl p-3 text-sm" />
+                  <input autoComplete="off" id="emp-email" type="email" value={newEmpEmail} onChange={e => setNewEmpEmail(e.target.value)} placeholder="E-mail (opcional)" className="w-full bg-surface-container-lowest border border-outline-variant/20 rounded-xl p-3 text-sm" />
                 </div>
                 {pedeSenhaAtual && (
                   <div>
@@ -449,13 +449,14 @@ export function SupervisorEquipeTab({ employees, onAddEmployee, onDeleteEmployee
                 <div>
                   <label htmlFor="emp-role" className="block text-[11px] font-bold uppercase tracking-widest text-on-surface-variant mb-1">Função de acesso</label>
                   {/* A própria função não muda aqui (a API recusa): evita se rebaixar sem querer */}
-                  <select id="emp-role" value={newEmpRole} onChange={e => setNewEmpRole(e.target.value as Role)} disabled={editandoPropriaConta} title={editandoPropriaConta ? 'A sua própria função de acesso só pode ser mudada por um administrador.' : undefined} className="w-full bg-surface-container-lowest border border-outline-variant/20 rounded-xl p-3 text-sm disabled:opacity-60">
+                  <select id="emp-role" value={newEmpRole} onChange={e => setNewEmpRole(e.target.value as Role)} disabled={editandoPropriaConta} title={editandoPropriaConta ? 'A sua própria função de acesso só pode ser mudada por outro supervisor.' : undefined} className="w-full bg-surface-container-lowest border border-outline-variant/20 rounded-xl p-3 text-sm disabled:opacity-60">
                     <option value="collaborator">Colaborador</option>
                     <option value="receptionist">Recepção</option>
                     {/* Só administradores criam ou promovem supervisores (a API recusa os demais) */}
                     {(podeGerenciarSupervisores || newEmpRole === 'supervisor') && <option value="supervisor">Supervisor</option>}
                     {/* Admin promove outro admin (a API só aceita de admin); na conta admin a opção precisa existir para o select não mostrar "Colaborador" */}
-                    {(podeGerenciarSupervisores || newEmpRole === 'admin') && <option value="admin">Administrador</option>}
+                    {/* Conta legada `admin`: a opção existe só para o select não mostrar outro papel */}
+                    {newEmpRole === 'admin' && <option value="admin" disabled>Administrador (legado)</option>}
                   </select>
                   {!podeGerenciarSupervisores && <p className="text-xs text-on-surface-variant mt-1">Contas de Supervisor e Administrador só o administrador cria.</p>}
                 </div>
@@ -561,7 +562,7 @@ export function SupervisorEquipeTab({ employees, onAddEmployee, onDeleteEmployee
       )}
 
       {createdCredentials && (
-        <div className="fixed inset-0 bg-black/55 backdrop-blur-sm z-60 p-4 flex items-center justify-center" onMouseDown={(event) => { if (event.target === event.currentTarget) setCreatedCredentials(null); }}>
+        <div className="fixed inset-0 bg-black/65 backdrop-blur-[2px] z-60 p-4 flex items-center justify-center" onMouseDown={(event) => { if (event.target === event.currentTarget) setCreatedCredentials(null); }}>
           <motion.div initial={{ opacity: 0, scale: 0.95, y: 10 }} animate={{ opacity: 1, scale: 1, y: 0 }} className="bg-surface-container-low p-6 rounded-3xl border border-outline-variant/10 shadow-2xl w-full max-w-lg" role="dialog" aria-modal="true" aria-label="Credenciais" onMouseDown={(event) => event.stopPropagation()}>
             <div className="flex items-center justify-between mb-4">
               <h3 className="text-lg font-headline text-primary">{createdCredentials.redefinida ? 'Senha Redefinida' : 'Credenciais Criadas'}</h3>
@@ -670,7 +671,7 @@ export function SupervisorEquipeTab({ employees, onAddEmployee, onDeleteEmployee
       </ConfirmDialog>
 
       {showScheduleModal && selectedEmpForSchedule && (
-        <div className="fixed inset-0 bg-black/55 backdrop-blur-sm z-50 p-4 flex items-center justify-center" onMouseDown={(event) => { if (event.target === event.currentTarget) fecharEscala(); }}>
+        <div className="fixed inset-0 bg-black/65 backdrop-blur-[2px] z-50 p-4 flex items-center justify-center" onMouseDown={(event) => { if (event.target === event.currentTarget) fecharEscala(); }}>
           <motion.div initial={{ opacity: 0, scale: 0.95, y: 10 }} animate={{ opacity: 1, scale: 1, y: 0 }} className="bg-surface-container-low p-6 rounded-3xl border border-outline-variant/10 shadow-2xl w-full max-w-lg" role="dialog" aria-modal="true" aria-label="Montar Escala" onMouseDown={(event) => event.stopPropagation()}>
             <div className="flex items-center justify-between mb-4">
               <h3 className="text-lg font-headline text-primary">Montar Escala</h3>

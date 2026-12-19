@@ -28,7 +28,7 @@ export function FichaAnamneseModal({ nome, observacao, restrita = false, exigirA
 
   // Clique fora fecha, mas não o 2º clique de um duplo clique no nome que abriu o modal (cai no fundo)
   return (
-    <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-70 p-4" onMouseDown={(e) => { if (e.target === e.currentTarget && e.detail < 2) onClose(); }}>
+    <div className="fixed inset-0 bg-black/65 backdrop-blur-[2px] flex items-center justify-center z-70 p-4" onMouseDown={(e) => { if (e.target === e.currentTarget && e.detail < 2) onClose(); }}>
       <div role="dialog" aria-modal="true" aria-labelledby={tituloId} className="bg-surface-container-lowest p-8 rounded-3xl shadow-xl max-w-2xl w-full max-h-[90vh] overflow-y-auto custom-scrollbar border border-outline-variant/20">
         <div className="flex justify-between items-center mb-4">
           <h2 id={tituloId} className="text-2xl font-headline text-primary">Resumo da Ficha de Anamnese</h2>

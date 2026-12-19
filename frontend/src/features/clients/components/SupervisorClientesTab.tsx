@@ -1,4 +1,5 @@
 import { formatarDataBR } from '@shared/datasBR';
+import { Carregando } from '../../../components/Carregando';
 import React, { useState } from 'react';
 import { normalizarTexto } from '@shared/validadores';
 import { motion } from 'motion/react';
@@ -19,6 +20,7 @@ import { FichaAnamneseModal } from '../../../components/FichaAnamneseModal';
 import { FichaNovaModal } from '../../../components/FichaNovaModal';
 import { SeloAlertaClinico } from '../../../components/FichaFormulario';
 import { ImportarClientesModal } from './ImportarClientesModal';
+import { baixarClientesCsv } from '../utils/planilhaClientes';
 
 interface SupervisorClientesTabProps {
   appointments: Appointment[];
@@ -166,9 +168,10 @@ export function SupervisorClientesTab({ appointments, services, onEditClient, on
       const payload: Partial<Client> = somenteAnamnese
         ? { observacao: finalObservation }
         : ehRecepcao
-          ? { telefone: editingClient.telefone, naoReceberWhatsapp: editingClient.naoReceberWhatsapp === true }
+          ? { telefone: editingClient.telefone, naoReceberWhatsapp: editingClient.naoReceberWhatsapp === true, dataNascimento: editingClient.dataNascimento?.slice(0, 10) ?? '' }
           : {
             naoReceberWhatsapp: editingClient.naoReceberWhatsapp === true,
+            dataNascimento: editingClient.dataNascimento?.slice(0, 10) ?? '',
             nome: editingClient.nome,
             telefone: editingClient.telefone,
             cpf: editingClient.cpf,
@@ -231,7 +234,7 @@ export function SupervisorClientesTab({ appointments, services, onEditClient, on
           <div className="flex w-full md:w-auto flex-col sm:flex-row sm:flex-wrap gap-3">
             <div className="relative w-full sm:w-72">
               <span className="material-symbols-outlined absolute left-4 top-1/2 -translate-y-1/2 text-on-surface-variant" aria-hidden="true">search</span>
-              <input
+              <input autoComplete="off"
                 type="search"
                 aria-label="Buscar cliente"
                 placeholder={somenteAnamnese ? 'Buscar por nome...' : ehRecepcao ? 'Buscar por nome ou telefone...' : 'Buscar por nome, telefone, CPF...'}
@@ -245,6 +248,12 @@ export function SupervisorClientesTab({ appointments, services, onEditClient, on
               <button type="button" onClick={() => setAbertoImportar(true)} className="h-11 px-4 rounded-xl border border-outline-variant/30 text-sm font-bold text-on-surface hover:bg-surface-container flex items-center justify-center gap-2 whitespace-nowrap">
                 <span className="material-symbols-outlined text-[18px]" aria-hidden="true">upload_file</span>
                 Importar planilha
+              </button>
+            )}
+            {podeImportarPlanilha && (
+              <button type="button" disabled={filteredClients.length === 0} onClick={() => baixarClientesCsv(filteredClients.map((c) => ({ nome: c.nome, telefone: c.telefone ?? '', cpf: c.cpf ?? '', email: c.email ?? '' })))} className="h-11 px-4 rounded-xl border border-outline-variant/30 text-sm font-bold text-on-surface hover:bg-surface-container disabled:opacity-50 flex items-center justify-center gap-2 whitespace-nowrap">
+                <span className="material-symbols-outlined text-[18px]" aria-hidden="true">download</span>
+                Exportar
               </button>
             )}
             {podeCadastrarCliente && (
@@ -277,7 +286,7 @@ export function SupervisorClientesTab({ appointments, services, onEditClient, on
                 <tr key={client.id} className="border-t border-outline-variant/10 hover:bg-surface/50">
                   <td className="py-4 px-4 text-sm font-medium text-on-surface"><button type="button" onClick={() => setFichaClientId(client.id)} className="text-left hover:text-primary hover:underline">{client.nome}</button>{client.codigo ? <span className="ml-2 font-mono text-xs text-on-surface-variant">#{client.codigo}</span> : null}<AvisoCliente semFicha={client.temAnamnese === false} />{gestao && client.bloqueadoAutoatendimento && <span className="ml-2 inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider bg-surface-container text-on-surface-variant" title="Agendamento online bloqueado"><span className="material-symbols-outlined text-[11px]" aria-hidden="true">block</span>Online bloqueado</span>}</td>
                   <td className="py-4 px-4 text-sm text-on-surface-variant">{client.cpf ? formatCpf(client.cpf) : '-'}</td>
-                  <td className="py-4 px-4 text-sm text-on-surface-variant">{client.telefone ? formatPhone(client.telefone) : '-'}</td>
+                  <td className="py-4 px-4 text-sm text-on-surface-variant whitespace-nowrap">{client.telefone ? formatPhone(client.telefone) : '-'}</td>
                   <td className="py-4 px-4 text-xs hidden lg:table-cell">
                     <div className="flex flex-wrap gap-1">
                       {alergiasCliente.length > 0 && <span className="bg-error/10 text-error px-2 py-0.5 rounded font-bold uppercase tracking-wider text-[10px] flex items-center gap-1"><span className="material-symbols-outlined text-[11px]">medical_information</span> Alergias</span>}
@@ -384,7 +393,7 @@ export function SupervisorClientesTab({ appointments, services, onEditClient, on
       </div>
 
       {editingClient && (
-        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
+        <div className="fixed inset-0 bg-black/65 backdrop-blur-[2px] flex items-center justify-center z-50 p-4">
           <div role="dialog" aria-modal="true" aria-label="Editar Cliente" className="bg-surface-container-lowest p-8 rounded-3xl shadow-xl max-w-md w-full border border-outline-variant/20">
             <div className="flex justify-between items-center mb-6">
               <h2 className="text-2xl font-headline text-primary">Editar Cliente</h2>
@@ -440,6 +449,12 @@ export function SupervisorClientesTab({ appointments, services, onEditClient, on
                     onChange={e => setEditingClient({ ...editingClient, email: e.target.value })}
                     className="w-full bg-surface-container-low border border-outline-variant/20 rounded-xl p-3 text-sm focus:ring-1 focus:ring-primary outline-none text-on-surface"
                   />
+                </div>
+              )}
+              {!somenteAnamnese && (
+                <div>
+                  <label htmlFor="edit-nascimento" className="block text-[11px] font-bold text-on-surface-variant uppercase mb-2">Data de nascimento <span className="font-normal normal-case">(opcional)</span></label>
+                  <input id="edit-nascimento" type="date" max={new Date().toISOString().slice(0, 10)} value={editingClient.dataNascimento?.slice(0, 10) ?? ''} onChange={(e) => setEditingClient({ ...editingClient, dataNascimento: e.target.value || null })} className="w-full bg-surface-container-low border border-outline-variant/20 rounded-xl p-3 text-sm" />
                 </div>
               )}
               {!somenteAnamnese && (
@@ -542,7 +557,7 @@ export function SupervisorClientesTab({ appointments, services, onEditClient, on
 
 
       {historyClient && (
-        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
+        <div className="fixed inset-0 bg-black/65 backdrop-blur-[2px] flex items-center justify-center z-50 p-4">
           <div role="dialog" aria-modal="true" aria-label="Histórico de Serviços" className="bg-surface-container-lowest p-8 rounded-3xl shadow-xl max-w-2xl w-full border border-outline-variant/20 max-h-[85vh] overflow-y-auto">
             <div className="flex justify-between items-center mb-4">
               <h2 className="text-2xl font-headline text-primary">Histórico de Serviços</h2>
@@ -577,7 +592,7 @@ export function SupervisorClientesTab({ appointments, services, onEditClient, on
             </div>
 
             {loadingClientHistory && (
-              <p className="text-xs text-on-surface-variant mb-3">Carregando histórico completo...</p>
+              <Carregando rotulo="Carregando histórico completo" className="mb-3" />
             )}
             {fullClientAppointments && fullClientAppointments.length >= LIMITE_HISTORICO_CLIENTE && (
               <p className="text-xs text-amber-500 bg-amber-500/10 border border-amber-500/20 rounded-xl px-3 py-2 mb-3">

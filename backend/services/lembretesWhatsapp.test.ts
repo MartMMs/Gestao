@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { RESPOSTA_NAO, RESPOSTA_SIM } from '../../shared/mensagemLembrete';
+import { RESPOSTA_NAO, RESPOSTA_SAIR, RESPOSTA_SIM } from '../../shared/mensagemLembrete';
 
 // Banco e Redis falsos: o teste passa pelo mesmo caminho do servidor (tratarMensagemRecebida)
 const banco = vi.hoisted(() => ({
@@ -7,8 +7,9 @@ const banco = vi.hoisted(() => ({
   findUnique: vi.fn(async () => ({ data: new Date('2026-11-19T21:15:00Z'), colaboradorId: 'helena', cliente: { nome: 'Maria Cliente' } })),
 }));
 const redis = vi.hoisted(() => new Map<string, string>());
+const clientes = vi.hoisted(() => ({ updateMany: vi.fn(async (_args: unknown) => ({ count: 1 })) }));
 vi.mock('../db', () => ({
-  prisma: { $transaction: async (fn: (tx: unknown) => unknown) => fn({ agendamento: banco }) },
+  prisma: { $transaction: async (fn: (tx: unknown) => unknown) => fn({ agendamento: banco }), cliente: clientes },
 }));
 vi.mock('./redisService', () => ({
   redisService: {
@@ -17,7 +18,7 @@ vi.mock('./redisService', () => ({
     deleteKey: async (k: string) => { redis.delete(k); return 1; },
   },
 }));
-const { filtroMarcarAusencia, telefonesDoCliente, tratarMensagemRecebida } = await import('./lembretesWhatsapp');
+const { aniversariantesDeHoje, filtroMarcarAusencia, filtroOptOut, mensagemAniversario, telefonesDoCliente, tratarMensagemRecebida } = await import('./lembretesWhatsapp');
 
 const eventosFalsos = () => ({ notificarMudanca: vi.fn(), avisarAusencia: vi.fn() });
 
@@ -55,5 +56,39 @@ describe('resposta ao lembrete pelo WhatsApp', () => {
     expect(banco.updateMany).not.toHaveBeenCalled();
     expect(eventos.avisarAusencia).not.toHaveBeenCalled();
     expect(responder).toHaveBeenCalledWith(RESPOSTA_SIM);
+  });
+
+  it.each(['PARAR', 'parar', ' Sair ', 'S A I R'])('"%s" tira o cliente dos lembretes desta empresa e não mexe no agendamento', async (texto) => {
+    clientes.updateMany.mockClear();
+    banco.updateMany.mockClear();
+    redis.set('wa-confirmacao:62982345678', 'ag1');
+    const responder = vi.fn(async (_t: string) => undefined);
+    await tratarMensagemRecebida(eventosFalsos() as never)('5562982345678@s.whatsapp.net', texto, responder);
+    expect(clientes.updateMany).toHaveBeenCalledWith({ where: filtroOptOut('62982345678'), data: { naoReceberWhatsapp: true } });
+    expect(filtroOptOut('62982345678')).toMatchObject({ removidoEm: null, naoReceberWhatsapp: false });
+    expect(banco.updateMany).not.toHaveBeenCalled();
+    expect(redis.has('wa-confirmacao:62982345678')).toBe(false);
+    expect(responder).toHaveBeenCalledWith(RESPOSTA_SAIR);
+  });
+
+  it('"parar de vir" ou "não quero sair" não é opt-out', async () => {
+    clientes.updateMany.mockClear();
+    for (const texto of ['parar de vir', 'não quero sair']) await tratarMensagemRecebida(eventosFalsos() as never)('5562982345678@s.whatsapp.net', texto, vi.fn());
+    expect(clientes.updateMany).not.toHaveBeenCalled();
+  });
+});
+
+describe('aniversário do cliente', () => {
+  const c = (id: string, iso: string | null) => ({ id, dataNascimento: iso ? new Date(`${iso}T00:00:00Z`) : null });
+  it('usa o dia de Brasília (01h UTC de 20/12 ainda é 19/12)', () => {
+    const lista = [c('hoje', '1990-12-19'), c('amanha', '1990-12-20'), c('sem', null)];
+    expect(aniversariantesDeHoje(lista, new Date('2026-12-20T01:00:00Z')).map((x) => x.id)).toEqual(['hoje']);
+  });
+  it('29/02 comemora em 28/02 nos anos não bissextos', () => {
+    expect(aniversariantesDeHoje([c('bis', '2000-02-29')], new Date('2027-02-28T15:00:00Z'))).toHaveLength(1);
+    expect(aniversariantesDeHoje([c('bis', '2000-02-29')], new Date('2028-02-28T15:00:00Z'))).toHaveLength(0);
+  });
+  it('mensagem usa só o primeiro nome e oferece SAIR', () => {
+    expect(mensagemAniversario('  Maria da Silva', 'Spa Lua')).toMatch(/^Feliz aniversário, Maria! .*do Spa Lua .*SAIR/);
   });
 });

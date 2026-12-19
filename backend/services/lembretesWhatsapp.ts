@@ -5,7 +5,7 @@ import { prisma } from '../db';
 import type { Eventos } from '../lib/eventos';
 import { ESCOPOS } from '../../shared/escopos';
 import { formatarDataBR, horaDe } from '../../shared/datasBR';
-import { telefoneDoWhatsapp, telefoneParaResposta } from '../../shared/mensagemLembrete';
+import { RESPOSTA_SAIR, pedeParaSair, telefoneDoWhatsapp, telefoneParaResposta } from '../../shared/mensagemLembrete';
 import { variantesTelefone } from '../../shared/validadores';
 import { redactSensitiveData } from '../../shared/redact';
 import { mascararTelefone } from '../lib/privacidade';
@@ -26,6 +26,11 @@ export const filtroMarcarAusencia = (agendamentoId: string, telefone: string): P
   cliente: { removidoEm: null, naoReceberWhatsapp: false, telefone: { in: telefonesDoCliente(telefone) } },
 });
 
+/** Cadastros (não removidos) com este telefone que ainda recebem lembretes: alvo do "PARAR"/"SAIR" */
+export const filtroOptOut = (telefone: string): Prisma.ClienteWhereInput => ({
+  removidoEm: null, naoReceberWhatsapp: false, telefone: { in: telefonesDoCliente(telefone) },
+});
+
 /**
  * Como o telefone do cliente pode estar gravado: com e sem máscara/DDI e, nos celulares, com e sem o 9 depois do DDD
  * (cadastros antigos e o WhatsApp de celulares antigos usam os 8 dígitos)
@@ -34,6 +39,53 @@ export const telefonesDoCliente = (telefone: string) => {
   const com9 = telefoneParaResposta(telefone);
   const sem9 = com9.length === 11 && com9[2] === '9' ? `${com9.slice(0, 2)}${com9.slice(3)}` : null;
   return [...new Set([...variantesTelefone(com9), ...(sem9 ? variantesTelefone(sem9) : [])])];
+};
+
+/** Dia e mês de hoje em Brasília ("MM-DD") e a hora, para a regra do aniversário */
+const hojeEmBrasilia = (agora: Date) => {
+  const p = Object.fromEntries(new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', hourCycle: 'h23' })
+    .formatToParts(agora).map((x) => [x.type, x.value]));
+  return { diaMes: `${p.month}-${p.day}`, ano: p.year, hora: Number(p.hour) };
+};
+
+/** Aniversariantes de hoje (Brasília). 29/02 é lembrado em 28/02 nos anos não bissextos */
+export const aniversariantesDeHoje = <T extends { dataNascimento: Date | null }>(clientes: T[], agora: Date) => {
+  const { diaMes, ano } = hojeEmBrasilia(agora);
+  const bissexto = new Date(Date.UTC(Number(ano), 1, 29)).getUTCDate() === 29;
+  return clientes.filter((c) => {
+    if (!c.dataNascimento) return false;
+    const dm = c.dataNascimento.toISOString().slice(5, 10);
+    return dm === diaMes || (!bissexto && dm === '02-29' && diaMes === '02-28');
+  });
+};
+
+export const mensagemAniversario = (nomeCliente: string, nomeEmpresa: string) =>
+  `Feliz aniversário, ${nomeCliente.trim().split(/\s+/)[0]}! 🎉 Toda a equipe ${nomeEmpresa ? `do ${nomeEmpresa} ` : ''}deseja um dia maravilhoso. Responda SAIR se não quiser mais receber mensagens.`;
+
+const LIMITE_ANIVERSARIOS_POR_RODADA = 20;
+
+/** Parabéns uma vez por ano por cliente, das 9h às 20h de Brasília. Mesmo opt-out dos lembretes */
+const enviarAniversarios = async (provider: WhatsappProvider, nomeEmpresa: string, agora: Date) => {
+  const { hora, ano } = hojeEmBrasilia(agora);
+  if (hora < 9 || hora >= 20) return 0;
+  // shortcut: filtra dia/mês em memória (só id, nome, telefone e data); com dezenas de milhares de clientes, filtrar no SQL
+  const candidatos = await prisma.cliente.findMany({
+    where: { removidoEm: null, naoReceberWhatsapp: false, telefone: { not: null }, dataNascimento: { not: null } },
+    select: { id: true, nome: true, telefone: true, dataNascimento: true },
+  });
+  let enviados = 0;
+  for (const c of aniversariantesDeHoje(candidatos, agora).slice(0, LIMITE_ANIVERSARIOS_POR_RODADA)) {
+    if (provider.podeEnviar && !provider.podeEnviar()) break;
+    // Marca antes de enviar: na falha não repete (melhor perder um parabéns que mandar vários)
+    if (!(await redisService.acquireLock(`aniversario:${c.id}:${ano}`, 2 * 86_400, '1'))) continue;
+    try {
+      await provider.enviar(c.telefone!, mensagemAniversario(c.nome, nomeEmpresa));
+      enviados += 1;
+    } catch (erro) {
+      console.error(`[WHATSAPP] Parabéns do cliente ${c.id} não enviado:`, mensagemDoErro(erro));
+    }
+  }
+  return enviados;
 };
 
 const chaveDoCliente = (telefone: string | null) => chaveConfirmacao(telefoneParaResposta(telefone));
@@ -76,6 +128,10 @@ export const criarJobLembretes = (escolherProvider: () => WhatsappProvider) => {
       });
       // Resumo de toda rodada: dá para ver no terminal se o job rodou e por que não mandou
       console.log(`[WHATSAPP] Rodada de lembretes (${provider.recebeRespostas ? 'QR code' : 'webhook'}): ${naJanela} atendimento(s) entre 2h e 24h, ${jaAvisados} já avisado(s), ${enviados} lembrete(s) enviado(s).`);
+      if (empresa.aniversarioWhatsapp) {
+        const parabens = await enviarAniversarios(provider, empresa.nomeEmpresa ?? '', new Date());
+        if (parabens) console.log(`[WHATSAPP] ${parabens} mensagem(ns) de aniversário enviada(s).`);
+      }
     } catch (error) {
       console.error('🚨 Erro nos lembretes por WhatsApp:', redactSensitiveData(error));
     } finally {
@@ -87,6 +143,14 @@ export const criarJobLembretes = (escolherProvider: () => WhatsappProvider) => {
 /** Resposta do cliente ao lembrete: "Não" marca o agendamento e avisa recepção, supervisão e o profissional */
 export const tratarMensagemRecebida = (eventos: Eventos) => async (jid: string, texto: string, responder: (texto: string) => Promise<void>) => {
   const telefone = telefoneDoWhatsapp(jid);
+  if (pedeParaSair(texto)) {
+    // Roda dentro da empresa do número conectado (naEmpresa no whatsappQr): só os cadastros desta empresa saem
+    const { count } = await prisma.cliente.updateMany({ where: filtroOptOut(telefone), data: { naoReceberWhatsapp: true } });
+    console.log(`[WhatsApp Webhook] Opt-out de ${mascararTelefone(telefone)}: ${count} cadastro(s) sem lembretes.`);
+    await redisService.deleteKey(chaveConfirmacao(telefone));
+    await responder(RESPOSTA_SAIR);
+    return;
+  }
   await tratarRespostaLembrete({
     telefone,
     texto,

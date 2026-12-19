@@ -1,7 +1,7 @@
 import { formatarDataBR } from '../../shared/datasBR';
 import { Router } from 'express';
 import { prisma } from '../db';
-import { usuarioEhAdmin, usuarioEhSupervisor, verificarSupervisorToken, verificarToken } from '../auth';
+import { usuarioEhSupervisor, verificarSupervisorToken, verificarToken } from '../auth';
 import { HttpError, responderErro, type Notificar } from '../lib/http';
 import { transacaoComTravas, travarAgenda } from '../lib/transacao';
 import { prepararBloqueio } from '../lib/privacidade';
@@ -114,9 +114,6 @@ const habilidadesDoServico = async (modo: string, valor: unknown, jaVinculadas: 
 
 const MAX_DIAS_BLOQUEIO = 62;
 
-// Comissão define quanto cada profissional recebe: como a chave geral (usarComissao), só o admin altera
-const ERRO_COMISSAO_SO_ADMIN = 'Só o administrador pode definir a comissão dos serviços.';
-
 // "Só profissionais escolhidos" com um nome que não está na equipe ativa deixaria o serviço sem ninguém para atender.
 // Na edição, só os nomes novos são conferidos: quem saiu da equipe depois não trava a edição do resto do serviço
 const profissionalDesconhecido = async (permitidos: string[], jaGravados: string[] = []) => {
@@ -152,7 +149,6 @@ export function createServicosRouter(notificar: Notificar, notificarBloqueio: No
     try {
       const validacao = validarServico(req.body);
       if (!validacao.data) return res.status(400).json({ erro: validacao.erro });
-      if (validacao.data.comissaoPercentual !== null && !usuarioEhAdmin(req)) return res.status(403).json({ erro: ERRO_COMISSAO_SO_ADMIN });
       if (await nomeEmUso(validacao.data.nome)) return res.status(409).json({ erro: 'Já existe um serviço com este nome.' });
       const desconhecido = await profissionalDesconhecido(validacao.data.profissionaisPermitidos);
       if (desconhecido) return res.status(400).json({ erro: erroProfissional(desconhecido) });
@@ -179,14 +175,11 @@ export function createServicosRouter(notificar: Notificar, notificarBloqueio: No
       const anteriorBruto = await prisma.servico.findUnique({ where: { id }, include: INCLUIR_HABILIDADES });
       if (!anteriorBruto) return res.status(404).json({ erro: 'Serviço não encontrado.' });
       const anterior = servicoParaResposta(anteriorBruto);
+      // Campo não enviado não apaga a comissão gravada
+      if (req.body?.comissaoPercentual === undefined) validacao.data.comissaoPercentual = anterior.comissaoPercentual;
       const habilidadeIds = await habilidadesDoServico(validacao.data.modoElegibilidade, req.body?.habilidadeIds, anteriorBruto.habilidadesExigidas.map((h) => h.id));
       const desconhecido = await profissionalDesconhecido(validacao.data.profissionaisPermitidos, anterior.profissionaisPermitidos ?? []);
       if (desconhecido) return res.status(400).json({ erro: erroProfissional(desconhecido) });
-      if (!usuarioEhAdmin(req)) {
-        // Campo omitido mantém a comissão atual; mudar o valor exige admin
-        if (req.body?.comissaoPercentual === undefined) validacao.data.comissaoPercentual = anterior.comissaoPercentual;
-        if (validacao.data.comissaoPercentual !== anterior.comissaoPercentual) return res.status(403).json({ erro: ERRO_COMISSAO_SO_ADMIN });
-      }
       if (await nomeEmUso(validacao.data.nome, id)) return res.status(409).json({ erro: 'Já existe um serviço com este nome.' });
 
       const servico = servicoParaResposta(await prisma.servico.update({

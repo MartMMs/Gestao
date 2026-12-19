@@ -195,7 +195,7 @@ export function PersonalizarFormularioModal({ onClose }: { onClose: () => void }
 
   // Portal: as abas da tela têm animação (transform), que prenderia o "fixed" dentro delas em vez da tela toda
   return createPortal(
-    <div className="fixed inset-0 bg-black/50 flex items-stretch sm:items-center justify-center z-70 sm:p-4" onMouseDown={(e) => { if (e.target === e.currentTarget && e.detail < 2) fechar(); }}>
+    <div className="fixed inset-0 bg-black/65 backdrop-blur-[2px] flex items-stretch sm:items-center justify-center z-70 sm:p-4" onMouseDown={(e) => { if (e.target === e.currentTarget && e.detail < 2) fechar(); }}>
       <div role="dialog" aria-modal="true" aria-labelledby={tituloId} className="bg-surface-container-lowest sm:rounded-3xl shadow-xl w-full max-w-3xl h-dvh sm:h-auto sm:max-h-[90vh] flex flex-col border border-outline-variant/20 overflow-hidden">
         <div className="px-4 sm:px-6 pt-4 sm:pt-6 pb-3 border-b border-outline-variant/20 space-y-3">
           <div className="flex justify-between items-start gap-2">

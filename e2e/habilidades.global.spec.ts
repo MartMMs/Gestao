@@ -138,7 +138,8 @@ test('arquivar habilidade vinculada mostra o impacto antes de confirmar', async 
   admin = await authHeaders(request, CONTAS.admin);
   await page.goto('/');
   await loginPelaTela(page, CONTAS.admin);
-  await page.getByRole('button', { name: /Equipe & Papéis/i }).click();
+  await page.getByRole('button', { name: /Acessar Módulo RH/i }).click();
+    await page.getByRole('button', { name: /Profissionais e Cargos/i }).click();
   await page.getByRole('button', { name: 'Habilidades', exact: true }).click();
   const linha = page.getByRole('region', { name: 'Habilidades cadastradas' }).getByRole('group', { name: NOME_HABILIDADE });
   await linha.getByRole('button', { name: 'Arquivar' }).click();

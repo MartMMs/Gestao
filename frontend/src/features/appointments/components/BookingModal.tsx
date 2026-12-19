@@ -1,6 +1,6 @@
 import { useFuncionamento } from '../../../config/funcionamento';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { normalizarTexto } from '@shared/validadores';
+import { MENSAGEM_CPF_INVALIDO, MENSAGEM_TELEFONE_INVALIDO, cpfValido, normalizarTexto, telefoneValido } from '@shared/validadores';
 import { horarioParaMinutos } from '@shared/agenda';
 import { Appointment, Client, Employee, Service, ServiceEligibilityMode } from '../../../types';
 import { getDuration } from '../utils/appointmentCore';
@@ -485,6 +485,13 @@ export function BookingModal({ receptionDate, initialTime, initialEmpId, clients
       return;
     }
 
+    // Telefone e CPF primeiro: não faz a pessoa preencher a ficha para só depois saber que o telefone está errado
+    // (cliente escolhido na busca pode vir com os dados mascarados: quem valida é o servidor)
+    if (clientMode !== 'search') {
+      if (bookPhone && !telefoneValido(bookPhone)) { setErrorMessage(MENSAGEM_TELEFONE_INVALIDO); return; }
+      if (bookCpf && !cpfValido(bookCpf)) { setErrorMessage(MENSAGEM_CPF_INVALIDO); return; }
+    }
+
     if (exigirAnamnese && !clienteTemFicha) {
       setErrorMessage(MENSAGEM_ANAMNESE_OBRIGATORIA);
       setShowAnamnese(true);
@@ -678,7 +685,8 @@ export function BookingModal({ receptionDate, initialTime, initialEmpId, clients
                 className="w-full bg-surface-container-low border border-outline-variant/20 rounded-xl p-3 focus:ring-1 focus:ring-primary text-sm"
                 placeholder="Nome completo"
               />
-              {bookName.trim() && <p className="mt-1"><AvisoCliente naoCadastrado semFicha={!hasAnamnese(anamneseData) && !temRespostas(respostasFicha)} /></p>}
+              {/* Linha reservada desde o início: os avisos aparecem sem empurrar os campos de baixo */}
+              <p className="mt-1 min-h-[28px] [&>span]:ml-0 [&>span]:flex-nowrap">{bookName.trim() && <AvisoCliente naoCadastrado semFicha={!hasAnamnese(anamneseData) && !temRespostas(respostasFicha)} />}</p>
             </div>
           ) : (
             <div className="rounded-xl border border-outline-variant/20 bg-surface-container-low p-3 flex items-center justify-between gap-3">

@@ -111,8 +111,9 @@ export function CollaboratorView({
   );
 
   // Calcula as estatísticas pessoais
-  const { completedCount, nextClient } = useMemo(() => {
+  const { completedCount, nextClient, temAtendimentoHoje } = useMemo(() => {
     const todayStr = getLocalTodayString();
+    const doDia = myAppointments.filter(a => a.date === todayStr && a.status !== 'cancelled');
     const next = myAppointments
       .filter(a => a.date === todayStr && a.status === 'scheduled')
       .sort((a, b) => a.time.localeCompare(b.time))[0];
@@ -120,6 +121,7 @@ export function CollaboratorView({
     return {
       completedCount: currentUser.completedServices,
       nextClient: next,
+      temAtendimentoHoje: doDia.length > 0,
     };
   }, [myAppointments, currentUser]);
 
@@ -231,7 +233,7 @@ export function CollaboratorView({
               </div>
             </div>
           ) : (
-            <p className="text-sm text-on-surface-variant italic mt-2">Agenda de hoje finalizada.</p>
+            <p className="text-sm text-on-surface-variant italic mt-2">{temAtendimentoHoje ? 'Agenda de hoje finalizada.' : 'Nenhum atendimento agendado para hoje.'}</p>
           )}
         </div>
       </motion.div>
@@ -244,7 +246,7 @@ export function CollaboratorView({
             <p className="text-xs sm:text-sm text-on-surface-variant leading-tight mt-1">Dia em foco: {formatarDataBR(receptionDate)}</p>
             <div className="relative w-full lg:w-80 mt-3">
               <span className="material-symbols-outlined absolute left-3 top-1/2 -translate-y-1/2 text-on-surface-variant text-[18px]">search</span>
-              <input
+              <input autoComplete="off"
                 type="text"
                 value={scheduleSearchTerm}
                 onChange={e => setScheduleSearchTerm(e.target.value)}
@@ -473,7 +475,7 @@ export function CollaboratorView({
       {showMinhaEscala && <MinhaEscalaModal onClose={() => setShowMinhaEscala(false)} />}
 
       {errorMessage && (
-        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-100 p-4">
+        <div className="fixed inset-0 bg-black/65 backdrop-blur-[2px] flex items-center justify-center z-100 p-4">
           <motion.div initial={{ opacity: 0, scale: 0.9 }} animate={{ opacity: 1, scale: 1 }} role="alertdialog" aria-modal="true" aria-label="Erro" className="bg-surface-container-lowest p-8 rounded-3xl shadow-2xl max-w-sm w-full border border-error/30 text-center">
             <span className="material-symbols-outlined text-3xl text-error mb-4">error</span>
             <h2 className="text-2xl font-headline text-error mb-2">Ops!</h2>

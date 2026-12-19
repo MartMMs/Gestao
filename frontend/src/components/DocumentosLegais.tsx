@@ -1,7 +1,9 @@
 import React, { useEffect, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { motion } from 'motion/react';
+import { useQuery } from '@tanstack/react-query';
 import { useCompanyConfig } from '../api';
+import { lerInfoPublica } from '../features/kore/services/koreService';
 import { useModal } from '../hooks/useModal';
 import { ATUALIZACAO, TITULOS, privacidade, termos, type DadosEmpresa, type DocumentoLegal } from '@shared/documentosLegais';
 
@@ -9,7 +11,10 @@ export type { DocumentoLegal };
 
 export function DocumentoLegalModal({ documento, onClose }: { documento: DocumentoLegal; onClose: () => void }) {
   const { data: empresa } = useCompanyConfig();
+  // Contato do encarregado da plataforma (CONTATO_PRIVACIDADE_EMAIL); sem resposta, o texto usa o padrão
+  const { data: plataforma } = useQuery({ queryKey: ['kore-info'], queryFn: lerInfoPublica, staleTime: 5 * 60_000, retry: false });
   const dados: DadosEmpresa = {
+    contatoPlataforma: plataforma?.contatoPrivacidade,
     nome: empresa?.nomeEmpresa || 'a empresa',
     contato: [empresa?.emailContato, empresa?.telefoneContato].filter(Boolean).join(' ou ') || 'a recepção',
     endereco: empresa?.endereco || undefined,
@@ -24,7 +29,7 @@ export function DocumentoLegalModal({ documento, onClose }: { documento: Documen
 
   return (
     <div
-      className="fixed inset-0 bg-black/50 backdrop-blur-[1px] flex items-center justify-center z-50 p-4"
+      className="fixed inset-0 bg-black/65 backdrop-blur-[2px] flex items-center justify-center z-50 p-4"
       onMouseDown={(event) => { cliqueComecouNoFundo.current = event.target === event.currentTarget; }}
       onClick={(event) => {
         if (cliqueComecouNoFundo.current && event.target === event.currentTarget) onClose();

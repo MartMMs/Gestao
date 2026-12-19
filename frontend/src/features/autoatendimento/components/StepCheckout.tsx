@@ -15,6 +15,8 @@ interface StepCheckoutProps {
   onBack: () => void;
   /** Cloudflare Turnstile ligado no servidor: a confirmação leva o token do desafio */
   turnstileSiteKey?: string;
+  /** Telefone da empresa: alternativa "Agendar pelo WhatsApp" quando a verificação não carrega */
+  whatsappEmpresa?: string | null;
 }
 
 export function StepCheckout({
@@ -24,8 +26,11 @@ export function StepCheckout({
   onExpired,
   onBack,
   turnstileSiteKey,
+  whatsappEmpresa,
 }: StepCheckoutProps) {
   const [turnstileToken, setTurnstileToken] = useState<string | null>(null);
+  // Sem token válido o envio fica travado (sem chave no servidor, o desafio não existe: ambiente de teste)
+  const faltaDesafio = Boolean(turnstileSiteKey) && !turnstileToken;
   // Cada token vale um envio: depois de uma recusa o widget é montado de novo e pede outro desafio
   const [tentativaDesafio, setTentativaDesafio] = useState(0);
   // Cronômetro regressivo sincronizado com a trava da reserva no servidor
@@ -39,7 +44,7 @@ export function StepCheckout({
   const [isProcessing, setIsProcessing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const desafio = turnstileSiteKey ? (
-    <TurnstileWidget key={tentativaDesafio} siteKey={turnstileSiteKey} onToken={(t) => { setTurnstileToken(t); if (t) setError(null); }} onErro={setError} />
+    <TurnstileWidget key={tentativaDesafio} siteKey={turnstileSiteKey} whatsapp={whatsappEmpresa} onToken={(t) => { setTurnstileToken(t); if (t) setError(null); }} />
   ) : null;
 
   // Cartão: só aparece quando o gateway aceita cartão (cartaoOnlineDisponivel)
@@ -222,7 +227,7 @@ export function StepCheckout({
           <div className="space-y-3">
             <button
               type="button"
-              disabled={isProcessing}
+              disabled={isProcessing || faltaDesafio}
               onClick={handleProcessPayment}
               className="w-full py-4 rounded-xl font-bold text-xs uppercase tracking-[0.15em] bg-primary text-on-primary hover:bg-primary-dim transition-all shadow-md flex items-center justify-center gap-2 active:scale-[0.98]"
             >
@@ -422,7 +427,7 @@ export function StepCheckout({
               <div className="pt-2">
                 <button
                   type="button"
-                  disabled={isProcessing || !pixCode}
+                  disabled={isProcessing || !pixCode || faltaDesafio}
                   onClick={handleProcessPayment}
                   className="w-full py-3 rounded-xl font-bold text-xs uppercase tracking-[0.15em] bg-emerald-600 text-white hover:bg-emerald-700 transition-all shadow-md flex items-center justify-center gap-2 disabled:opacity-60 disabled:cursor-not-allowed"
                 >
@@ -510,7 +515,7 @@ export function StepCheckout({
 
             <button
               type="button"
-              disabled={isProcessing || !cartaoValido}
+              disabled={isProcessing || !cartaoValido || faltaDesafio}
               onClick={handleProcessPayment}
               className="w-full py-3 rounded-xl font-bold text-xs uppercase tracking-[0.15em] bg-primary text-on-primary hover:bg-primary-dim transition-all shadow-md flex items-center justify-center gap-2 disabled:opacity-60 disabled:cursor-not-allowed"
             >

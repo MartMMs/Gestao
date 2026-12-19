@@ -46,3 +46,11 @@ export const gerarSenhaProvisoria = () => {
 
 export const formatarReais = (valor: number) =>
   (Number.isFinite(valor) ? valor : 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+
+/** "1.200", "1.200,50", "99,90" ou "99.90" em centavos. Outro formato: NaN (nunca adivinha: "1.200" já virou R$ 1,20) */
+export const lerCentavos = (texto: string) => {
+  const limpo = texto.replace(/R\$|\s/g, '');
+  const comMilhar = /^[1-9]\d{0,2}(\.\d{3})+(,\d{1,2})?$/.test(limpo);
+  if (!comMilhar && !/^\d+([.,]\d{1,2})?$/.test(limpo)) return NaN;
+  return Math.round(Number((comMilhar ? limpo.replace(/\./g, '') : limpo).replace(',', '.')) * 100);
+};

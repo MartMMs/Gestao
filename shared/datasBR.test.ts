@@ -22,3 +22,15 @@ describe('datas em DD/MM/AAAA', () => {
     }
   });
 });
+
+import { lerDataNascimento } from './clientes';
+describe('lerDataNascimento', () => {
+  it('aceita AAAA-MM-DD, vazio apaga, undefined não mexe e recusa data impossível ou futura', () => {
+    expect(lerDataNascimento('1990-05-17')).toEqual(new Date(Date.UTC(1990, 4, 17)));
+    expect(lerDataNascimento('')).toBeNull();
+    expect(lerDataNascimento(undefined)).toBeUndefined();
+    expect(lerDataNascimento('1990-02-31')).toHaveProperty('erro');
+    expect(lerDataNascimento('2999-01-01')).toHaveProperty('erro');
+    expect(lerDataNascimento('17/05/1990')).toHaveProperty('erro');
+  });
+});

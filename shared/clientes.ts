@@ -99,3 +99,16 @@ export const validarImportacao = (
 
   return { validos, erros, ignoradas };
 };
+
+export const MENSAGEM_NASCIMENTO_INVALIDO = 'Data de nascimento inválida.';
+/** "AAAA-MM-DD" (input date) -> Date em UTC; vazio/null -> null (apaga); undefined -> undefined (não mexe); inválida -> erro */
+export const lerDataNascimento = (valor: unknown): Date | null | undefined | { erro: string } => {
+  if (valor === undefined) return undefined;
+  if (valor === null || valor === '') return null;
+  const m = typeof valor === 'string' ? /^(\d{4})-(\d{2})-(\d{2})$/.exec(valor) : null;
+  if (!m) return { erro: MENSAGEM_NASCIMENTO_INVALIDO };
+  const data = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3]));
+  // 31/02 vira 03/03 no Date: confere se o dia continua o mesmo; nem futura nem antes de 1900
+  if (data.getUTCDate() !== +m[3] || data.getUTCMonth() !== +m[2] - 1 || +m[1] < 1900 || data.getTime() > Date.now()) return { erro: MENSAGEM_NASCIMENTO_INVALIDO };
+  return data;
+};

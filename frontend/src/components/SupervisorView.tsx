@@ -1,6 +1,6 @@
 import { MeuHorarioTab } from '../features/company/components/MeuHorarioTab';
 import { AgendaAtalhos } from '../features/company/components/AgendaAtalhos';
-import { useCompanyConfig } from '../api';
+import { useCompanyConfig, useModulos } from '../api';
 import { formatarDataBR } from '@shared/datasBR';
 import { HorarioFuncionamentoCard } from '../features/company/components/HorarioFuncionamentoCard';
 import { FormularioAnamneseCard } from '../features/company/components/FormularioAnamneseCard';
@@ -22,6 +22,7 @@ import { usePlanejamentoEscala, type ScaleOverridePayload } from '../features/pl
 import { ServicosTab, type ServicePayload } from '../features/services/components';
 import { AutoatendimentoAdminTab } from '../features/autoatendimento/components';
 import { RelatorioFinanceiroTab } from '../features/reports/components';
+import { ConfiguracoesEmpresaTab } from '../features/company/components/ConfiguracoesEmpresaTab';
 import { type DiaEscala } from '../utils/escalaCalculator';
 import { formatarReais } from '../utils/formatters';
 
@@ -84,10 +85,10 @@ export interface SupervisorViewProps {
 }
 
 export function SupervisorView({ employees, todasAsContas, appointments, services, clients, scaleOverrides = NO_SCALE_OVERRIDES, onReassign, onAddEmployee, onDeleteEmployee, onEditEmployee, onAddService, onEditService, onDeleteService, onAddAppointment, isAddingAppointment, onDeleteAppointment, onEditAppointment, onAlterarStatus, onEditClient, onDeleteClient, onAddBloqueio, onDeleteBloqueio, turnoSwapRequests = [], onUpdateTurnoSwapRequestStatus, onOpenUpcomingAppointments, onSaveScaleOverride, onSwapScaleDays, onReplicateScaleDays }: SupervisorViewProps) {
-  const [activeTab, setActiveTab] = useState<'dashboard' | 'escala' | 'planejamento' | 'equipe' | 'servicos' | 'clientes' | 'autoatendimento' | 'relatorios' | 'meuhorario'>(() => {
+  const [activeTab, setActiveTab] = useState<'dashboard' | 'escala' | 'planejamento' | 'equipe' | 'servicos' | 'clientes' | 'autoatendimento' | 'relatorios' | 'meuhorario' | 'empresa'>(() => {
     if (typeof window === 'undefined') return 'dashboard';
     const saved = window.sessionStorage.getItem('supervisor-active-tab');
-    if (saved === 'meuhorario' || saved === 'dashboard' || saved === 'escala' || saved === 'planejamento' || saved === 'equipe' || saved === 'servicos' || saved === 'clientes' || saved === 'autoatendimento' || saved === 'relatorios') {
+    if (saved === 'meuhorario' || saved === 'dashboard' || saved === 'escala' || saved === 'planejamento' || saved === 'equipe' || saved === 'servicos' || saved === 'clientes' || saved === 'autoatendimento' || saved === 'relatorios' || saved === 'empresa') {
       return saved;
     }
     return 'dashboard';
@@ -114,11 +115,16 @@ export function SupervisorView({ employees, todasAsContas, appointments, service
   // Modo Solo: sem módulo de RH/escalas (dados guardados; voltam ao desligar)
   const { data: configEmpresa } = useCompanyConfig();
   const modoSolo = Boolean(configEmpresa?.modoSolo);
+  const modulos = useModulos();
+  // Sem o módulo de RH no plano, o portal fica como no Modo Solo: sem a Grade de Escalas
+  const semRh = modoSolo || !modulos.rh;
   useEffect(() => {
-    if (modoSolo && activeModule === 'rh') { setActiveModule('operacional'); setActiveTab('escala'); }
+    // Só com a config carregada: antes disso os módulos ainda não são conhecidos
+    if (!configEmpresa) return;
+    if (semRh && activeModule === 'rh') { setActiveModule('operacional'); setActiveTab('escala'); }
     if (!modoSolo && activeTab === 'meuhorario') setActiveTab('escala');
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [modoSolo]);
+  }, [modoSolo, semRh, configEmpresa]);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   // Esc fecha só o aviso de erro (o de cima da pilha), não o formulário por baixo
   useModal(!!errorMessage, () => setErrorMessage(null));
@@ -219,7 +225,7 @@ export function SupervisorView({ employees, todasAsContas, appointments, service
           </div>
               
               {/* Botão de Navegação entre Módulos (Simula a troca de página) */}
-              {modoSolo ? null : activeModule === 'operacional' ? (
+              {semRh ? null : activeModule === 'operacional' ? (
                 <button onClick={() => handleModuleChange('rh')} className="bg-primary-container text-on-primary-container px-4 py-2.5 rounded-xl text-xs font-bold uppercase tracking-widest flex items-center gap-2 hover:bg-primary/20 transition-colors shadow-sm">
                   <span className="material-symbols-outlined text-[18px]">badge</span>
                   Acessar Módulo RH
@@ -232,16 +238,19 @@ export function SupervisorView({ employees, todasAsContas, appointments, service
               )}
         </div>
 
-        <div className="flex bg-surface-container-low p-1 rounded-full border border-outline-variant/20 overflow-x-auto max-w-full w-full md:w-auto">
+        <div key={activeModule} className="flex bg-surface-container-low p-1 rounded-full border border-outline-variant/20 overflow-x-auto max-w-full w-full md:w-auto snap-x snap-proximity scroll-px-1 [&>button]:snap-start [&>button]:shrink-0 [&>button]:min-h-[40px] max-md:[mask-image:linear-gradient(to_right,black_88%,transparent)]">
               {activeModule === 'operacional' ? (
                 <>
                   <button onClick={() => setActiveTab('dashboard')} className={`px-6 py-2 rounded-full text-xs font-bold tracking-wide uppercase whitespace-nowrap transition-all ${activeTab === 'dashboard' ? 'bg-primary text-on-primary shadow-md' : 'text-on-surface-variant hover:text-primary'}`}>Dashboard</button>
                   <button onClick={() => setActiveTab('escala')} className={`px-6 py-2 rounded-full text-xs font-bold tracking-wide uppercase whitespace-nowrap transition-all ${activeTab === 'escala' ? 'bg-primary text-on-primary shadow-md' : 'text-on-surface-variant hover:text-primary'}`}>Agenda</button>
+                  {modoSolo && <button onClick={() => setActiveTab('meuhorario')} className={`px-6 py-2 rounded-full text-xs font-bold tracking-wide uppercase whitespace-nowrap transition-all ${activeTab === 'meuhorario' ? 'bg-primary text-on-primary shadow-md' : 'text-on-surface-variant hover:text-primary'}`}>Meu Horário</button>}
                   <button onClick={() => setActiveTab('servicos')} className={`px-6 py-2 rounded-full text-xs font-bold tracking-wide uppercase whitespace-nowrap transition-all ${activeTab === 'servicos' ? 'bg-primary text-on-primary shadow-md' : 'text-on-surface-variant hover:text-primary'}`}>Serviços</button>
                   <button onClick={() => setActiveTab('clientes')} className={`px-6 py-2 rounded-full text-xs font-bold tracking-wide uppercase whitespace-nowrap transition-all ${activeTab === 'clientes' ? 'bg-primary text-on-primary shadow-md' : 'text-on-surface-variant hover:text-primary'}`}>Clientes</button>
                   <button onClick={() => setActiveTab('relatorios')} className={`px-6 py-2 rounded-full text-xs font-bold tracking-wide uppercase whitespace-nowrap transition-all ${activeTab === 'relatorios' ? 'bg-primary text-on-primary shadow-md' : 'text-on-surface-variant hover:text-primary'}`}>Relatórios</button>
-                  {modoSolo && <button onClick={() => setActiveTab('meuhorario')} className={`px-6 py-2 rounded-full text-xs font-bold tracking-wide uppercase whitespace-nowrap transition-all ${activeTab === 'meuhorario' ? 'bg-primary text-on-primary shadow-md' : 'text-on-surface-variant hover:text-primary'}`}>Meu Horário</button>}
-                  <button onClick={() => setActiveTab('autoatendimento')} className={`px-6 py-2 rounded-full text-xs font-bold tracking-wide uppercase whitespace-nowrap transition-all ${activeTab === 'autoatendimento' ? 'bg-primary text-on-primary shadow-md' : 'text-on-surface-variant hover:text-primary'}`}>Totem & Autoatendimento</button>
+                  {modulos.autoatendimento && <button onClick={() => setActiveTab('autoatendimento')} className={`px-6 py-2 rounded-full text-xs font-bold tracking-wide uppercase whitespace-nowrap transition-all ${activeTab === 'autoatendimento' ? 'bg-primary text-on-primary shadow-md' : 'text-on-surface-variant hover:text-primary'}`}>Totem & Autoatendimento</button>}
+                  {/* Sem RH no plano a aba Equipe sai do módulo RH: o cadastro da equipe continua no operacional */}
+                  {semRh && !modoSolo && <button onClick={() => setActiveTab('equipe')} className={`px-6 py-2 rounded-full text-xs font-bold tracking-wide uppercase whitespace-nowrap transition-all ${activeTab === 'equipe' ? 'bg-primary text-on-primary shadow-md' : 'text-on-surface-variant hover:text-primary'}`}>Equipe</button>}
+                  <button onClick={() => setActiveTab('empresa')} className={`px-6 py-2 rounded-full text-xs font-bold tracking-wide uppercase whitespace-nowrap transition-all ${activeTab === 'empresa' ? 'bg-primary text-on-primary shadow-md' : 'text-on-surface-variant hover:text-primary'}`}>Configurações</button>
                 </>
               ) : (
                 <>
@@ -346,16 +355,17 @@ export function SupervisorView({ employees, todasAsContas, appointments, service
       {activeTab === 'autoatendimento' && (
         <div className="space-y-8">
           <HorarioFuncionamentoCard />
-          <FormularioAnamneseCard />
+          {modulos.anamnese && <FormularioAnamneseCard />}
           <AutoatendimentoAdminTab />
         </div>
       )}
 
       {activeTab === 'relatorios' && <RelatorioFinanceiroTab />}
+      {activeTab === 'empresa' && <ConfiguracoesEmpresaTab setToastMessage={setToastMessage} />}
 
         {/* Modal de Detalhes e Histórico do Colaborador */}
         {viewingEmployee && (
-          <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
+          <div className="fixed inset-0 bg-black/65 backdrop-blur-[2px] flex items-center justify-center z-50 p-4">
             <motion.div 
               role="dialog" aria-modal="true" aria-label="Detalhes do colaborador"
               initial={{ opacity: 0, scale: 0.9 }} animate={{ opacity: 1, scale: 1 }}
@@ -413,7 +423,7 @@ export function SupervisorView({ employees, todasAsContas, appointments, service
                  </div>
                  <div className="bg-surface-container-low p-4 rounded-2xl border border-outline-variant/10">
                    <p className="text-[11px] font-bold text-on-surface-variant uppercase tracking-widest">Faltas</p>
-                   <div className="flex items-center gap-1 text-2xl font-headline text-error">
+                   <div className={`flex items-center gap-1 text-2xl font-headline ${viewingEmployeeNoShows > 0 ? 'text-error' : 'text-on-surface-variant'}`}>
                      {viewingEmployeeNoShows} <span className="material-symbols-outlined text-xl mb-0.5">event_busy</span>
                    </div>
                    {viewingEmployeeSemBaixa > 0 && (
@@ -564,7 +574,7 @@ export function SupervisorView({ employees, todasAsContas, appointments, service
 
         {/* Modal de Erro Elegante */}
         {errorMessage && (
-          <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-100 p-4">
+          <div className="fixed inset-0 bg-black/65 backdrop-blur-[2px] flex items-center justify-center z-100 p-4">
             <motion.div 
               role="alertdialog" aria-modal="true" aria-labelledby="erro-supervisao-titulo" aria-describedby="erro-supervisao-texto"
               initial={{ opacity: 0, scale: 0.9 }} animate={{ opacity: 1, scale: 1 }}

@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { Carregando } from '../../../components/Carregando';
 import { isApiError, useArquivarHabilidade, useHabilidades, useSalvarHabilidade } from '../../../api';
 import { useAuth } from '../../../AuthContext';
 import { ConfirmDialog } from '../../../components/ConfirmDialog';
@@ -79,7 +80,7 @@ export function HabilidadesTab({ setToastMessage, setErrorMessage }: {
       </section>
 
       <section aria-label="Habilidades cadastradas" className="bg-surface-container-lowest rounded-3xl border border-outline-variant/20 divide-y divide-outline-variant/10">
-        {isLoading && <p className="p-6 text-sm text-on-surface-variant">Carregando...</p>}
+        {isLoading && <Carregando className="p-6" />}
         {!isLoading && habilidades.length === 0 && <p className="p-6 text-sm text-on-surface-variant">Nenhuma habilidade cadastrada ainda.</p>}
         {habilidades.map((h) => (
           <div key={h.id} role="group" aria-label={h.nome} className={`p-4 flex flex-wrap items-center gap-3 ${h.ativa ? '' : 'opacity-70'}`}>

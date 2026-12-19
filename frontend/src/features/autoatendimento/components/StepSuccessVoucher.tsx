@@ -81,7 +81,7 @@ export function StepSuccessVoucher({ voucher, onReset, empresa }: StepSuccessVou
               <span className="material-symbols-outlined text-2xl">{empresa?.icone || 'storefront'}</span>
             </div>
             <div>
-              <h3 className="text-lg font-serif italic text-primary">{empresa?.nomeEmpresa || 'Comprovante Oficial'}</h3>
+              <h3 className="text-lg font-semibold tracking-tight text-on-surface">{empresa?.nomeEmpresa || 'Comprovante Oficial'}</h3>
               <p className="text-xs uppercase font-bold tracking-widest text-on-surface-variant">
                 Voucher Oficial de Atendimento
               </p>

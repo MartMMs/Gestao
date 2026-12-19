@@ -1,10 +1,13 @@
+import { idEmpresa } from '../lib/contexto';
 import { Router, Request } from 'express';
 import crypto from 'node:crypto';
-import { prisma } from '../db';
+import { prisma, prismaSistema } from '../db';
+import { definirEmpresa } from '../lib/contexto';
+import { metaDaEmpresa } from '../services/tenantService';
 import { config as ambiente } from '../env';
 import { registrarAuditoria } from '../lib/auditoria';
 import { valoresGravados } from '../lib/valores';
-import { usuarioEhAdmin, usuarioGerenciaAgenda, verificarSupervisorToken, verificarToken } from '../auth';
+import { usuarioGerenciaAgenda, verificarSupervisorToken, verificarToken } from '../auth';
 import { redisService } from '../services/redisService';
 import { communicationService } from '../services/communicationService';
 import { empresaPublica, comDisponibilidadePagamento, gatewayPagamento, getAutoatendimentoConfig, getEmpresaConfig, pagamentoOnlineDisponivel } from '../services/configService';
@@ -160,7 +163,9 @@ export function createAutoatendimentoRouter(eventos: Eventos) {
 
   router.get('/empresa', async (_req, res) => {
     try {
-      res.json(empresaPublica(await getEmpresaConfig()));
+      // Comissão é assunto interno: o totem não usa
+      const { usarComissao: _interno, ...publica } = empresaPublica(await getEmpresaConfig());
+      res.json(publica);
     } catch (error) {
       responderErro(res, error, 'Falha ao buscar dados da empresa.');
     }
@@ -169,6 +174,7 @@ export function createAutoatendimentoRouter(eventos: Eventos) {
   // Formulário de anamnese do totem: lista branca dos campos ativos de "ambos" e "apenas_totem" (shared/formularioAnamnese)
   router.get('/formulario', async (_req, res) => {
     try {
+      if (!(await metaDaEmpresa(idEmpresa()))?.moduloAnamnese) return res.status(404).json({ erro: 'Página não encontrada.' });
       res.json(formularioPublico((await listarCampos()).campos));
     } catch (error) {
       responderErro(res, error, 'Falha ao buscar o formulário do totem.');
@@ -199,13 +205,7 @@ export function createAutoatendimentoRouter(eventos: Eventos) {
     try {
       const dados = validarConfigAutoatendimento(req.body ?? {});
       const atual = await getAutoatendimentoConfig();
-      // Cobrança online (ligar/desligar e percentual do sinal) é decisão do administrador
-      const mexeNoPagamento = (dados.exigirPagamento !== undefined && dados.exigirPagamento !== atual.exigirPagamento)
-        || (dados.percentualSinal !== undefined && dados.percentualSinal !== atual.percentualSinal);
-      if (mexeNoPagamento && !usuarioEhAdmin(req)) {
-        return res.status(403).json({ erro: 'Apenas o administrador pode alterar a cobrança de pagamento do totem.' });
-      }
-      const config = await prisma.configuracaoAutoatendimento.update({ where: { id: 'default' }, data: dados });
+      const config = await prisma.configuracaoAutoatendimento.update({ where: { empresaId: idEmpresa() }, data: dados });
       await registrarAuditoria(req, { acao: 'totem.cobranca', alvo: 'Cobrança do totem', antes: atual, depois: config, campos: ['exigirPagamento', 'percentualSinal'] });
       eventos.emitirConfigAutoatendimento(comDisponibilidadePagamento(config));
       eventos.notificarMudanca();
@@ -220,7 +220,7 @@ export function createAutoatendimentoRouter(eventos: Eventos) {
       const servicos = await prisma.servico.findMany({ where: { ativo: true, visivelNoTotem: true }, orderBy: [{ ordem: 'asc' }, { nome: 'asc' }] });
       // Regras de quem atende (profissionais, cargos, habilidades) e comissão são internas: o catálogo público não as leva
       res.json(servicos.map(({
-        profissionaisPermitidos: _ids, comissaoPercentual: _comissao, cargosPermitidos: _cargos, habilidadesPermitidasLegado: _hab, ...s
+        profissionaisPermitidos: _ids, comissaoPercentual: _comissao, cargosPermitidos: _cargos, empresaId: _empresa, ...s
       }) => s));
     } catch (error) {
       responderErro(res, error, 'Falha ao buscar catálogo de serviços.');
@@ -703,8 +703,13 @@ export function createAutoatendimentoRouter(eventos: Eventos) {
       const valor = Number(valorPago);
       if (!Number.isFinite(valor) || valor <= 0) return res.status(400).json({ erro: 'valorPago inválido.' });
 
+      // O webhook (assinado pelo gateway) não traz empresa: ela vem do próprio agendamento
+      const filtroWebhook = typeof idInformado === 'string' ? { id: idInformado } : { referenciaPagamento: referencia as string };
+      const dono = await prismaSistema.agendamento.findUnique({ where: filtroWebhook, select: { empresaId: true } });
+      if (!dono) return res.status(404).json({ erro: 'Agendamento não encontrado.' });
+      definirEmpresa(dono.empresaId);
       const agendamento = await prisma.agendamento.findUnique({
-        where: typeof idInformado === 'string' ? { id: idInformado } : { referenciaPagamento: referencia as string },
+        where: filtroWebhook,
         select: { id: true, valorSinal: true, valorTotal: true, statusPagamento: true, status: true, referenciaPagamento: true },
       });
       if (!agendamento) return res.status(404).json({ erro: 'Agendamento não encontrado.' });

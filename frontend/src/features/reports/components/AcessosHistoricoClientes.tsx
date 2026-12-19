@@ -1,4 +1,5 @@
 import { formatarDataHoraBR } from '@shared/datasBR';
+import { Carregando } from '../../../components/Carregando';
 import React, { useState } from 'react';
 import { useAcessosHistorico, useEmployees, type FiltroAcessosHistorico } from '../../../api';
 import { useAuth } from '../../../AuthContext';
@@ -41,12 +42,12 @@ export function AcessosHistoricoClientes() {
           </select>
         </label>
         <label className="text-xs text-on-surface-variant flex flex-col gap-1">Cliente
-          <input type="search" maxLength={100} placeholder="Nome do cliente" value={rascunho.cliente} onChange={(e) => alterar({ cliente: e.target.value })} className={campo} />
+          <input autoComplete="off" type="search" maxLength={100} placeholder="Nome do cliente" value={rascunho.cliente} onChange={(e) => alterar({ cliente: e.target.value })} className={campo} />
         </label>
         <button type="submit" className="h-10 px-4 rounded-xl bg-primary text-on-primary text-xs font-bold uppercase tracking-widest hover:bg-primary-dim">Filtrar</button>
       </form>
 
-      {isLoading && <p className="text-xs text-on-surface-variant">Carregando...</p>}
+      {isLoading && <Carregando />}
       {error && (
         <p role="alert" className="text-xs text-error">
           {error instanceof Error ? error.message : 'Não foi possível carregar os acessos.'}{' '}
