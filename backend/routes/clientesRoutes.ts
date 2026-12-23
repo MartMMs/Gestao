@@ -113,12 +113,12 @@ export function createClientesRouter(notificar: Notificar) {
       const { dados, erros } = lerCliente(req.body ?? {});
       if (erros.length) return res.status(400).json({ erro: erros[0].mensagem, erros });
       const dataNascimento = lerDataNascimento(req.body?.dataNascimento);
-      if (dataNascimento && 'erro' in dataNascimento) return res.status(400).json({ erro: dataNascimento.erro });
+      if ('erro' in dataNascimento) return res.status(400).json({ erro: dataNascimento.erro });
       const observacao = typeof req.body?.observacao === 'string' ? req.body.observacao.slice(0, LIMITE_OBSERVACAO) : '';
       if (forjaFichaDoTotem(observacao, null)) return res.status(400).json({ erro: MENSAGEM_FICHA_TOTEM_RESERVADA });
       const exigir = (await getEmpresaConfig()).exigirAnamnese && !temFichaAnamnese(observacao);
       // Ficha do formulário configurável na mesma transação: sem ela (quando exigida), o cliente não é criado
-      const [criado] = await gravarClientes([{ ...dados, naoReceberWhatsapp: req.body?.naoReceberWhatsapp === true, dataNascimento: dataNascimento ?? null }], observacao || null, async (tx, [novo]) => {
+      const [criado] = await gravarClientes([{ ...dados, naoReceberWhatsapp: req.body?.naoReceberWhatsapp === true, dataNascimento: dataNascimento.valor ?? null }], observacao || null, async (tx, [novo]) => {
         if ((await gravarFichaNoAto(tx, req, novo, req.body?.respostasFicha)) === 'sem_ficha' && exigir) {
           throw new HttpError(400, MENSAGEM_ANAMNESE_OBRIGATORIA, CODIGO_ANAMNESE_OBRIGATORIA);
         }
@@ -227,8 +227,8 @@ export function createClientesRouter(notificar: Notificar) {
       // Aniversário: recepção e supervisão (mesmo nível do telefone)
       if (gerencia) {
         const nascimento = lerDataNascimento(req.body?.dataNascimento);
-        if (nascimento && 'erro' in nascimento) return res.status(400).json({ erro: nascimento.erro });
-        if (nascimento !== undefined) dados.dataNascimento = nascimento;
+        if ('erro' in nascimento) return res.status(400).json({ erro: nascimento.erro });
+        if (nascimento.valor !== undefined) dados.dataNascimento = nascimento.valor;
       }
       if (gerencia && telefone !== undefined && !valorMascarado(telefone)) {
         if (telefone && !telefoneValido(telefone)) return res.status(400).json({ erro: MENSAGEM_TELEFONE_INVALIDO });

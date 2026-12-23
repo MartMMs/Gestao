@@ -10,15 +10,17 @@ describe('csvHorasPrevistas', () => {
 
   it('começa com BOM e usa ";"', () => {
     expect(csv.charCodeAt(0)).toBe(0xfeff);
-    expect(linhas[0]).toBe('Colaborador;Cargo;Mês;Dias trabalhados;Dias sem turno;Horas normais;Horas extras;Total');
+    expect(linhas[0]).toBe('"Colaborador";"Cargo";"Mês";"Dias trabalhados";"Dias sem turno";"Horas normais";"Horas extras";"Total"');
   });
 
   it('escapa aspas, ";" e fórmulas', () => {
-    expect(linhas[1]).toBe('"Ana ""Aninha"" Souza";"Massagista; Sênior";Novembro de 2026;22;0;176;2,5;178,5');
+    expect(linhas[1]).toBe('"Ana ""Aninha"" Souza";"Massagista; Sênior";"Novembro de 2026";"22";"0";"176";"2,5";"178,5"');
+    // Espaço antes do "=" também vira fórmula no Excel
+    expect(csvHorasPrevistas([{ nome: ' =1+1', dias: 0, semTurno: 0, normais: 0, extras: 0, total: 0 }], 'x')).toContain(`"' =1+1"`);
     expect(linhas[2].startsWith(`"'=HYPERLINK(""x"")";`)).toBe(true);
   });
 
   it('fecha com a linha de totais', () => {
-    expect(linhas[3]).toBe('Total;;Novembro de 2026;42;1;336;2,5;338,5');
+    expect(linhas[3]).toBe('"Total";"";"Novembro de 2026";"42";"1";"336";"2,5";"338,5"');
   });
 });

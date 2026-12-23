@@ -6,7 +6,7 @@ import { formatarDataBR } from './datasBR';
  * Alterar aqui muda o comportamento dos dois lados ao mesmo tempo.
  */
 
-export const FUSO_HORARIO = 'America/Sao_Paulo';
+export const FUSO_NEGOCIO = 'America/Sao_Paulo';
 export const INTERVALO_AGENDAMENTO_MIN = 15;
 export const INTERVALO_SLOT_TOTEM_MIN = 30;
 export const DURACAO_PADRAO_MIN = 60;
@@ -347,7 +347,7 @@ export const horarioValido = (horario: unknown): horario is string =>
 // Data (YYYY-MM-DD) e minutos desde a meia-noite no fuso do negócio
 export const partesNoFuso = (instante: Date) => {
   const partes = Object.fromEntries(new Intl.DateTimeFormat('en-CA', {
-    timeZone: FUSO_HORARIO,
+    timeZone: FUSO_NEGOCIO,
     year: 'numeric',
     month: '2-digit',
     day: '2-digit',

@@ -1,4 +1,5 @@
 import { formatarDataBR } from '@shared/datasBR';
+import { diaISODe } from '@shared/datasBR';
 import { Carregando } from '../../../components/Carregando';
 import React, { useState } from 'react';
 import { normalizarTexto } from '@shared/validadores';
@@ -251,7 +252,7 @@ export function SupervisorClientesTab({ appointments, services, onEditClient, on
               </button>
             )}
             {podeImportarPlanilha && (
-              <button type="button" disabled={filteredClients.length === 0} onClick={() => baixarClientesCsv(filteredClients.map((c) => ({ nome: c.nome, telefone: c.telefone ?? '', cpf: c.cpf ?? '', email: c.email ?? '' })))} className="h-11 px-4 rounded-xl border border-outline-variant/30 text-sm font-bold text-on-surface hover:bg-surface-container disabled:opacity-50 flex items-center justify-center gap-2 whitespace-nowrap">
+              <button type="button" disabled={filteredClients.length === 0} title={filteredClients.length === 0 ? 'Nenhum cliente na lista para exportar' : searchTerm ? 'Exporta só os clientes do filtro atual' : 'Exporta todos os clientes'} onClick={() => baixarClientesCsv(filteredClients.map((c) => ({ nome: c.nome, telefone: c.telefone ?? '', cpf: c.cpf ?? '', email: c.email ?? '', dataNascimento: c.dataNascimento })))} className="h-11 px-4 rounded-xl border border-outline-variant/30 text-sm font-bold text-on-surface hover:bg-surface-container disabled:opacity-50 flex items-center justify-center gap-2 whitespace-nowrap">
                 <span className="material-symbols-outlined text-[18px]" aria-hidden="true">download</span>
                 Exportar
               </button>
@@ -454,7 +455,7 @@ export function SupervisorClientesTab({ appointments, services, onEditClient, on
               {!somenteAnamnese && (
                 <div>
                   <label htmlFor="edit-nascimento" className="block text-[11px] font-bold text-on-surface-variant uppercase mb-2">Data de nascimento <span className="font-normal normal-case">(opcional)</span></label>
-                  <input id="edit-nascimento" type="date" max={new Date().toISOString().slice(0, 10)} value={editingClient.dataNascimento?.slice(0, 10) ?? ''} onChange={(e) => setEditingClient({ ...editingClient, dataNascimento: e.target.value || null })} className="w-full bg-surface-container-low border border-outline-variant/20 rounded-xl p-3 text-sm" />
+                  <input id="edit-nascimento" type="date" max={diaISODe(new Date())} value={editingClient.dataNascimento?.slice(0, 10) ?? ''} onChange={(e) => setEditingClient({ ...editingClient, dataNascimento: e.target.value || null })} className="w-full bg-surface-container-low border border-outline-variant/20 rounded-xl p-3 text-sm" />
                 </div>
               )}
               {!somenteAnamnese && (

@@ -2,10 +2,11 @@ import { codigoReserva } from '@shared/codigoReserva';
 import { Appointment, Service } from '../../../types';
 import { normalizarTexto } from '@shared/validadores';
 import { duracaoTotal, horarioParaMinutos } from '@shared/agenda';
+import { FUSO_NEGOCIO } from '@shared/datasBR';
 
 type ServiceLike = Pick<Service, 'nome'> & Partial<Pick<Service, 'id' | 'duracao' | 'preco' | 'tempoHigienizacaoMin'>>;
 
-const BRAZIL_TIMEZONE = 'America/Sao_Paulo';
+const BRAZIL_TIMEZONE = FUSO_NEGOCIO;
 
 const getBrazilDateTimeParts = () => {
   const parts = new Intl.DateTimeFormat('en-CA', {

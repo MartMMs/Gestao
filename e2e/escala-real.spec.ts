@@ -83,8 +83,9 @@ test('supervisor gera a escala com turno padrão: Timeline sem "s/ turno", Horas
     expect(download.suggestedFilename()).toMatch(/^horas-previstas-\d{4}-\d{2}\.csv$/);
     const csv = fs.readFileSync((await download.path())!, 'utf8');
     expect(csv.charCodeAt(0)).toBe(0xfeff);
-    expect(csv).toContain('Colaborador;Cargo;Mês;Dias trabalhados;Dias sem turno;Horas normais;Horas extras;Total');
-    expect(csv.split('\r\n').find((l) => l.startsWith(`${nome};`))).toMatch(new RegExp(`;${dias};0;[\\d,]+;[\\d,]+;${dias * 8}$`));
+    // Mesmo formato de @shared/csv: todo campo entre aspas
+    expect(csv).toContain('"Colaborador";"Cargo";"Mês";"Dias trabalhados";"Dias sem turno";"Horas normais";"Horas extras";"Total"');
+    expect(csv.split('\r\n').find((l) => l.startsWith(`"${nome}";`))).toMatch(new RegExp(`;"${dias}";"0";"[\\d,]+";"[\\d,]+";"${dias * 8}"$`));
   } finally {
     await request.delete(`${apiBase()}/colaboradores/${id}`, { headers: admin });
     await request.delete(`${apiBase()}/turnos/${turnoId}`, { headers: admin });

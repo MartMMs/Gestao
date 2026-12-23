@@ -1,6 +1,7 @@
 import React, { StrictMode, Component, ErrorInfo, ReactNode, Suspense, lazy } from 'react';
 import {createRoot} from 'react-dom/client';
 import * as Sentry from '@sentry/react';
+import { sanitizarEvento, sanitizarTrilha } from './config/sentryPrivacidade';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { AuthProvider } from './AuthContext';
 import { ConfirmacaoSaidaHost } from './components/ConfirmacaoSaida';
@@ -26,9 +27,13 @@ const SENTRY_DSN: string = import.meta.env.VITE_SENTRY_DSN ?? '';
 
 if (SENTRY_DSN) {
   // Inicialize o Sentry antes de renderizar a aplicação
+  // LGPD: limpeza em config/sentryPrivacidade.ts (sem texto livre, sem query, sem cookies/cabeçalhos)
   Sentry.init({
     dsn: SENTRY_DSN,
     tracesSampleRate: 0.1,
+    sendDefaultPii: false,
+    beforeBreadcrumb: sanitizarTrilha,
+    beforeSend: sanitizarEvento,
   });
 }
 

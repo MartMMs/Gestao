@@ -1,5 +1,53 @@
 # Histórico de alterações
 
+## 22/12/2026 — Preparação para os primeiros clientes
+
+- **Dependências:** `npm audit fix` atualiza `ws`, `engine.io`, `socket.io-adapter` e `semver` (risco de derrubar o servidor pelo canal de tempo real). Ficam 4 alertas no Prisma CLI (`deepmerge-ts`, `effect`), que só roda nas migrations, não com o sistema no ar; corrigir exige o Prisma 7.
+- **Backup:**
+  - `scripts/backup-postgres.sh` também guarda as imagens enviadas pelas empresas (`UPLOADS_PASTA`), com a mesma retenção e cópia opcional para a nuvem.
+  - `scripts/setup-vps.sh` agenda o backup diário às 03:15 no crontab do usuário `kore`. Os Termos prometem cópia diária.
+- **Página /kore:** o selo "Mais escolhido" do plano Start virou "Recomendado para equipes". Selo de popularidade só com clientes que o comprovem.
+- **Teste:** `api-whatsapp-lgpd` passa a esperar o campo `aniversario` nas mensagens do lembrete.
+
+## 23/12/2026 — Correções da banca de revisão (aprovado pra subir)
+
+- **Exportação do /master protegida contra fórmula:** o nome da empresa vem do teste grátis público e virava fórmula no Excel. Agora passa por `montarCsv`.
+- **Um só gerador de CSV e um só download:**
+  - Horas Previstas também usa `@shared/csv`. O filtro antigo deixava passar espaço antes do `=`.
+  - O download é sempre o de `utils/baixarArquivo.ts`, que agora põe o link na página antes de clicar (Firefox antigo).
+  - Efeito visível: os números de Horas Previstas saem entre aspas, e o Excel continua lendo como número.
+- **Backup:**
+  - `RCLONE_REMOTE` pode ficar no `.env` e não some mais quando o `setup-vps.sh` roda de novo.
+  - Se o backup das imagens falhar, o do banco segue para a nuvem e o script termina com erro.
+- **WhatsApp:** salvar as mensagens sem mandar uma opção mantém essa opção como estava. Valor que não é verdadeiro/falso dá 400.
+- **Código de suporte:** sempre 8 caracteres. O id do nginx (32) é encurtado para o prefixo, que ainda acha a linha no log.
+- **Datas:** Master, logs da API, agenda e Painel TV usam as funções de `shared/datasBR`. O formato mostrado não mudou.
+- **Telas:**
+  - Novo cliente mostra "Data de nascimento inválida." em vez de travar em silêncio.
+  - O relatório sem atendimentos explica por que não dá para exportar.
+- **Testes novos:**
+  - `shared/csv.test.ts`
+  - `lerCliente` com data de nascimento
+  - WhatsApp com opção ausente
+  - e2e de Horas Previstas no formato novo
+- **Ficou como está (decisão de negócio):** dois clientes com o mesmo nome continuam sendo recusados.
+
+
+## 19/12/2026 (2) — Blindagem de privacidade no Sentry, X-Request-Id e fuso único
+
+- **Sentry sem nome de cliente (LGPD):** a limpeza fica em `frontend/src/config/sentryPrivacidade.ts`, ligada ao `beforeSend`/`beforeBreadcrumb` do `main.tsx`.
+  - A mensagem de cada exceção vira só o tipo e o componente do topo do stack do app (ex.: `TypeError em SupervisorClientesTab`), ou só o tipo quando não há frame identificável. O stack trace é mantido.
+  - `event.message` vira `Mensagem sanitizada`.
+  - Trilhas de console são descartadas; as de clique (`ui.*`) perdem o texto e os dados; as de navegação perdem a query.
+  - Query, cookies e cabeçalhos da requisição continuam fora.
+  - Teste: um erro com "Erro ao salvar Maria Aparecida Silva" sai sem o nome.
+- **X-Request-Id blindado:**
+  - A API só aceita o id recebido com `TRUST_PROXY` configurado (diferente de 0) e no formato `^[a-zA-Z0-9._-]{8,64}$`.
+  - Nos outros casos gera `crypto.randomUUID()`, agora com o UUID inteiro.
+  - O snippet `docs/nginx/gestao-proxy.conf`, usado por todos os repasses à API do `nginx-vps-tunnel.conf.example` e do `nginx-https.conf.example`, passa a fixar `proxy_set_header X-Request-Id $request_id;`, sobrescrevendo o valor do cliente. Validado com `nginx -t`.
+  - **Ao atualizar a VPS:** copie de novo o snippet para `/etc/nginx/snippets/` e rode `sudo nginx -t && sudo systemctl reload nginx`.
+- **Fuso único:** `FUSO_HORARIO` foi renomeado para `FUSO_NEGOCIO` em `shared/agenda.ts`, e `shared/datasBR.ts` só o reexporta. O valor e o comportamento não mudam.
+
 ## 19/12/2026 — Logs rastreáveis, aniversário do cliente e ajustes de UX
 
 - **Logs:**

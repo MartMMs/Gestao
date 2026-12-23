@@ -1,6 +1,7 @@
-import { formatarDataHoraBR } from '@shared/datasBR';
 import { Carregando } from '../../../components/Carregando';
-import { formatarDataBR } from '@shared/datasBR';
+import { formatarDataBR, formatarDataHoraBR } from '@shared/datasBR';
+import { montarCsv } from '@shared/csv';
+import { baixarArquivo } from '../../../utils/baixarArquivo';
 import React, { useMemo, useState } from 'react';
 import { formatarReais } from '../../../utils/formatters';
 import { motion } from 'motion/react';
@@ -11,23 +12,14 @@ import { AcessosHistoricoClientes } from './AcessosHistoricoClientes';
 
 
 // CSV com ponto e vírgula e vírgula decimal: abre direto no Excel em português
-const baixarCsv = (relatorio: RelatorioFinanceiro) => {
+const exportarRelatorioFinanceiro = (relatorio: RelatorioFinanceiro) => {
   const numero = (v: number) => v.toFixed(2).replace('.', ',');
-  // Campo começando com = + - @ vira fórmula no Excel: o apóstrofo força texto
-  const texto = (v: string) => `"${(/^[=+\-@\t\r]/.test(v) ? `'${v}` : v).replace(/"/g, '""')}"`;
   const cabecalho = ['Profissional', 'Atendimentos concluídos', 'Faturamento', ...(relatorio.usarComissao ? ['Comissão'] : []), 'Ticket médio', 'Faltas', 'Sem baixa', 'Cancelados'];
   const linhas = relatorio.profissionais.map((p) => [
-    texto(p.nome + (p.ativo ? '' : ' (desligado)')), String(p.concluidos), numero(p.faturamento),
+    p.nome + (p.ativo ? '' : ' (desligado)'), String(p.concluidos), numero(p.faturamento),
     ...(relatorio.usarComissao ? [numero(p.comissao)] : []), numero(p.ticketMedio), String(p.faltas), String(p.semBaixa), String(p.cancelados),
   ]);
-  const conteudo = [cabecalho.map(texto), ...linhas].map((l) => l.join(';')).join('\r\n');
-  const blob = new Blob([`﻿${conteudo}`], { type: 'text/csv;charset=utf-8' });
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = `relatorio-financeiro-${relatorio.periodo.de}-a-${relatorio.periodo.ate}.csv`;
-  link.click();
-  URL.revokeObjectURL(url);
+  baixarArquivo(`relatorio-financeiro-${relatorio.periodo.de}-a-${relatorio.periodo.ate}.csv`, montarCsv([cabecalho, ...linhas]));
 };
 
 const STATUS_ROTULO: Record<string, string> = { completed: 'Concluído', no_show: 'Falta', cancelled: 'Cancelado', sem_baixa: 'Sem baixa' };
@@ -275,9 +267,10 @@ export function RelatorioFinanceiroTab() {
             Até
             <input type="date" value={periodo.ate} min={periodo.de} onChange={(e) => e.target.value && setPeriodo((p) => ({ ...p, ate: e.target.value }))} className="block mt-1 h-10 bg-surface-container-lowest border border-outline-variant/20 rounded-xl px-2 text-sm normal-case" />
           </label>
-          <button type="button" disabled={!data || data.profissionais.length === 0} onClick={() => data && baixarCsv(data)} title={data && data.profissionais.length === 0 ? 'Sem atendimentos no período' : undefined} className="h-10 px-4 rounded-xl text-[11px] font-bold uppercase tracking-wide bg-primary text-on-primary disabled:opacity-50 flex items-center gap-1">
+          <button type="button" disabled={!data || data.profissionais.length === 0} onClick={() => data && exportarRelatorioFinanceiro(data)} title={data && data.profissionais.length === 0 ? 'Sem atendimentos no período' : undefined} className="h-10 px-4 rounded-xl text-[11px] font-bold uppercase tracking-wide bg-primary text-on-primary disabled:opacity-50 flex items-center gap-1">
             <span className="material-symbols-outlined text-[16px]" aria-hidden="true">download</span> Exportar planilha
           </button>
+          {data && data.profissionais.length === 0 && <p className="self-center text-xs text-on-surface-variant">Sem atendimentos no período para exportar.</p>}
           </div>
         </div>
       </div>

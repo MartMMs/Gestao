@@ -124,7 +124,7 @@ test('4. dono confere o valor no relatório financeiro e exporta o CSV', async (
   const csv = readFileSync((await download.path())!, 'utf8');
   expect(csv.charCodeAt(0), 'BOM UTF-8 para o Excel').toBe(0xfeff);
   expect(csv).toContain('"Profissional";"Atendimentos concluídos";"Faturamento"');
-  expect(csv).toContain(`"${PROF.nome}";1;200,00`);
+  expect(csv).toContain(`"${PROF.nome}";"1";"200,00"`);
 });
 
 test('5. funcionários não veem o financeiro: 403 na API e sem a aba na tela', async ({ page, request }) => {

@@ -343,9 +343,12 @@ export default function App() {
     // desta aba também foi revogada, a reconexão é recusada e o próximo pedido à API leva ao login
     socket.on('disconnect', (motivo) => { if (motivo === 'io server disconnect') socket.connect(); });
     // Aviso visível de queda: sem ele, o usuário pode achar que salvou algo que não chegou ao servidor
-    socket.on('connect_error', () => setSemConexao(true));
-    socket.on('disconnect', () => setSemConexao(true));
-    socket.on('connect', () => setSemConexao(false));
+    // Espera 3 s: queda breve (4G, aba voltando, troca de credencial) reconecta sem a faixa piscar
+    let avisoQueda: ReturnType<typeof setTimeout> | null = null;
+    const caiu = () => { avisoQueda ??= setTimeout(() => setSemConexao(true), 3000); };
+    socket.on('connect_error', caiu);
+    socket.on('disconnect', caiu);
+    socket.on('connect', () => { if (avisoQueda) clearTimeout(avisoQueda); avisoQueda = null; setSemConexao(false); });
     socket.on('empresa:config_atualizada', () => { void invalidarConfigEmpresa(queryClient); });
     // Rede caiu (4G oscilando, aba em segundo plano): os avisos enviados nesse meio tempo se perderam. Ao reconectar,
     // recarrega as listas abertas para a agenda não ficar parada no que era antes da queda
@@ -373,6 +376,7 @@ export default function App() {
     return () => {
       if (invalidateTimer) clearTimeout(invalidateTimer);
       socket.disconnect();
+      if (avisoQueda) clearTimeout(avisoQueda); // depois do disconnect: ele dispara 'disconnect' e agendaria o aviso
       setSemConexao(false);
     };
   }, [token, queryClient]);
@@ -637,7 +641,7 @@ export default function App() {
   return (
     <>
     {semConexao && (
-      <div role="status" aria-live="polite" className="fixed top-0 inset-x-0 z-[100] bg-amber-500 text-black text-center text-sm font-bold py-1.5 shadow">
+      <div role="status" aria-live="polite" className="sticky top-0 z-[100] bg-amber-500 text-black text-center text-sm font-bold py-1.5 shadow">
         Sem conexão com o servidor. Reconectando… Alterações feitas agora podem não ser salvas.
       </div>
     )}

@@ -59,8 +59,12 @@ export function createWhatsappRouter() {
       if (erro) return res.status(400).json({ erro });
       const mensagens = (req.body.mensagens as string[]).map((m) => m.trim());
       const antes = await getEmpresaConfig();
-      const pedeConfirmacao = req.body.pedeConfirmacao === true;
-      const aniversario = req.body.aniversario === true;
+      // Opção que não veio no pedido fica como estava (não desliga sozinha); se veio, tem de ser true/false
+      for (const campo of ['pedeConfirmacao', 'aniversario'] as const) {
+        if (req.body[campo] !== undefined && typeof req.body[campo] !== 'boolean') return res.status(400).json({ erro: `A opção "${campo === 'aniversario' ? 'mensagem de aniversário' : 'pedir confirmação'}" deve ser ligada ou desligada.` });
+      }
+      const pedeConfirmacao: boolean = req.body.pedeConfirmacao ?? antes.lembretePedeConfirmacao;
+      const aniversario: boolean = req.body.aniversario ?? antes.aniversarioWhatsapp;
       await prisma.configuracaoEmpresa.update({ where: { empresaId: idEmpresa() }, data: { mensagensLembrete: mensagens, lembretePedeConfirmacao: pedeConfirmacao, aniversarioWhatsapp: aniversario } });
       await registrarAuditoria(req, {
         acao: 'whatsapp.mensagens', alvo: 'Lembretes do WhatsApp',

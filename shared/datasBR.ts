@@ -1,5 +1,5 @@
 // Datas e horas no fuso do negócio (Brasília), num lugar só para o servidor e a tela
-import { FUSO_HORARIO as FUSO_NEGOCIO } from './agenda';
+import { FUSO_NEGOCIO } from './agenda';
 
 export { FUSO_NEGOCIO };
 

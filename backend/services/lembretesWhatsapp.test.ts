@@ -7,18 +7,19 @@ const banco = vi.hoisted(() => ({
   findUnique: vi.fn(async () => ({ data: new Date('2026-11-19T21:15:00Z'), colaboradorId: 'helena', cliente: { nome: 'Maria Cliente' } })),
 }));
 const redis = vi.hoisted(() => new Map<string, string>());
-const clientes = vi.hoisted(() => ({ updateMany: vi.fn(async (_args: unknown) => ({ count: 1 })) }));
+const clientes = vi.hoisted(() => ({ updateMany: vi.fn(async (_args: unknown) => ({ count: 1 })), queryRaw: vi.fn(async (..._args: unknown[]): Promise<unknown[]> => []) }));
 vi.mock('../db', () => ({
-  prisma: { $transaction: async (fn: (tx: unknown) => unknown) => fn({ agendamento: banco }), cliente: clientes },
+  prisma: { $transaction: async (fn: (tx: unknown) => unknown) => fn({ agendamento: banco }), cliente: clientes, $queryRaw: clientes.queryRaw },
 }));
 vi.mock('./redisService', () => ({
   redisService: {
     get: async (k: string) => redis.get(k) ?? null,
     set: async (k: string, v: string) => { redis.set(k, v); },
     deleteKey: async (k: string) => { redis.delete(k); return 1; },
+    acquireLock: async (k: string) => { if (redis.has(k)) return false; redis.set(k, '1'); return true; },
   },
 }));
-const { aniversariantesDeHoje, filtroMarcarAusencia, filtroOptOut, mensagemAniversario, telefonesDoCliente, tratarMensagemRecebida } = await import('./lembretesWhatsapp');
+const { diasDeAniversarioHoje, enviarAniversarios, filtroMarcarAusencia, filtroOptOut, mensagemAniversario, telefonesDoCliente, tratarMensagemRecebida } = await import('./lembretesWhatsapp');
 
 const eventosFalsos = () => ({ notificarMudanca: vi.fn(), avisarAusencia: vi.fn() });
 
@@ -79,16 +80,41 @@ describe('resposta ao lembrete pelo WhatsApp', () => {
 });
 
 describe('aniversário do cliente', () => {
-  const c = (id: string, iso: string | null) => ({ id, dataNascimento: iso ? new Date(`${iso}T00:00:00Z`) : null });
   it('usa o dia de Brasília (01h UTC de 20/12 ainda é 19/12)', () => {
-    const lista = [c('hoje', '1990-12-19'), c('amanha', '1990-12-20'), c('sem', null)];
-    expect(aniversariantesDeHoje(lista, new Date('2026-12-20T01:00:00Z')).map((x) => x.id)).toEqual(['hoje']);
+    expect(diasDeAniversarioHoje(new Date('2026-12-20T01:00:00Z'))).toEqual(['12-19']);
   });
   it('29/02 comemora em 28/02 nos anos não bissextos', () => {
-    expect(aniversariantesDeHoje([c('bis', '2000-02-29')], new Date('2027-02-28T15:00:00Z'))).toHaveLength(1);
-    expect(aniversariantesDeHoje([c('bis', '2000-02-29')], new Date('2028-02-28T15:00:00Z'))).toHaveLength(0);
+    expect(diasDeAniversarioHoje(new Date('2027-02-28T15:00:00Z'))).toEqual(['02-28', '02-29']);
+    expect(diasDeAniversarioHoje(new Date('2028-02-28T15:00:00Z'))).toEqual(['02-28']);
   });
   it('mensagem usa só o primeiro nome e oferece SAIR', () => {
     expect(mensagemAniversario('  Maria da Silva', 'Spa Lua')).toMatch(/^Feliz aniversário, Maria! .*do Spa Lua .*SAIR/);
+  });
+});
+
+describe('envio dos parabéns', () => {
+  const ani = (id: string) => ({ id, nome: 'Maria Silva', telefone: '11987654321' });
+  const provider = () => ({ ativo: true, enviar: vi.fn(async () => {}) });
+  it('fora das 9h-20h de Brasília não envia nem consulta', async () => {
+    expect(await enviarAniversarios(provider(), 'Spa', new Date('2026-12-19T10:00:00Z'))).toBe(0); // 07h BRT
+    expect(clientes.queryRaw).not.toHaveBeenCalled();
+  });
+  it('envia uma vez por ano: a segunda rodada do dia não repete; filtro de opt-out e removidos vai na consulta', async () => {
+    clientes.queryRaw.mockResolvedValue([ani('a1')]);
+    const p = provider();
+    const meioDia = new Date('2026-12-19T15:00:00Z');
+    expect(await enviarAniversarios(p, 'Spa', meioDia)).toBe(1);
+    expect(await enviarAniversarios(p, 'Spa', meioDia)).toBe(0);
+    expect(p.enviar).toHaveBeenCalledTimes(1);
+    expect(p.enviar).toHaveBeenCalledWith('11987654321', expect.stringMatching(/^Feliz aniversário, Maria!/));
+    const sql = (clientes.queryRaw.mock.calls[0][0] as unknown as string[]).join('?');
+    expect(sql).toMatch(/"removidoEm" IS NULL AND "naoReceberWhatsapp" = false/);
+  });
+  it('limite de 20 por rodada conta só os enviados: os já parabenizados não tomam a vaga', async () => {
+    clientes.queryRaw.mockResolvedValue(Array.from({ length: 25 }, (_, i) => ani(`b${i}`)));
+    const p = provider();
+    const tarde = new Date('2026-12-19T18:00:00Z');
+    expect(await enviarAniversarios(p, 'Spa', tarde)).toBe(20);
+    expect(await enviarAniversarios(p, 'Spa', tarde)).toBe(5);
   });
 });

@@ -5,6 +5,7 @@ import { Appointment, Bloqueio, Client, Employee, EmployeeUpdate, Service, Servi
 import { getApiUrl } from './config/api';
 import { redactSensitiveData } from '@shared/redact';
 import { CODIGO_CSRF, CODIGO_TROCAR_SENHA } from '@shared/codigosErro';
+import { diaISODe, horaDe } from '@shared/datasBR';
 
 // Disparado quando a API recusa o token (sessão expirada); o AuthContext faz logout
 export const SESSAO_EXPIRADA_EVENT = 'auth:sessao-expirada';
@@ -259,22 +260,8 @@ interface BackendTurnoSwapRequest {
 
 const normalizeAppointment = (appointment: BackendAppointment): Appointment => {
   const dateFromBackend = appointment.data ? new Date(appointment.data) : null;
-  const brazilDate = dateFromBackend
-    ? new Intl.DateTimeFormat('en-CA', {
-        timeZone: 'America/Sao_Paulo',
-        year: 'numeric',
-        month: '2-digit',
-        day: '2-digit',
-      }).format(dateFromBackend)
-    : '';
-  const brazilTime = dateFromBackend
-    ? new Intl.DateTimeFormat('pt-BR', {
-        timeZone: 'America/Sao_Paulo',
-        hour: '2-digit',
-        minute: '2-digit',
-        hour12: false,
-      }).format(dateFromBackend)
-    : '';
+  const brazilDate = dateFromBackend ? diaISODe(dateFromBackend) : '';
+  const brazilTime = dateFromBackend ? horaDe(dateFromBackend) : '';
 
   const services = Array.isArray(appointment.services)
     ? appointment.services

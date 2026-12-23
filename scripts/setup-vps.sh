@@ -202,6 +202,12 @@ nginx -t || falha "configuração do nginx inválida: nada foi recarregado."
 systemctl enable nginx
 systemctl reload nginx || systemctl restart nginx
 
+# Backup diário às 03:15 (os Termos prometem cópia diária). Idempotente: troca só a linha do backup no crontab do kore
+install -d -o "$USUARIO" -g "$USUARIO" -m 700 /var/backups/kore-gestao
+LINHA_BACKUP="15 3 * * * $APP/scripts/backup-postgres.sh >> /var/backups/kore-gestao/backup.log 2>&1"
+{ crontab -u "$USUARIO" -l 2>/dev/null | grep -v 'backup-postgres.sh' || true; echo "$LINHA_BACKUP"; } | crontab -u "$USUARIO" -
+echo "Backup diário agendado (03:15, crontab de $USUARIO). Cópia fora do servidor: RCLONE_REMOTE=... no .env."
+
 echo "Esperando a API em 127.0.0.1:3333/health..."
 for _ in $(seq 1 30); do
   [[ "$(curl -fs --max-time 2 http://127.0.0.1:3333/health || true)" == *'"ok"'* ]] && break

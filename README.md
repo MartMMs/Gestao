@@ -177,7 +177,7 @@ Independe do seu PC. Nenhuma porta web fica aberta na VPS: o `cloudflared` entre
    sobe o servico `kore-api` e confere `/health` (200) e o isolamento do `agendar.` (`/api/clientes` 404).
 
 Arquivos: `docs/systemd/kore-api.service.example`, `docs/nginx-vps-tunnel.conf.example`. Backup diario:
-`scripts/backup-postgres.sh` (gzip, 14 dias, `RCLONE_REMOTE` opcional para R2). Atualizacoes:
+`scripts/backup-postgres.sh` (banco em gzip + imagens de `UPLOADS_PASTA`, 14 dias, `RCLONE_REMOTE` no `.env`, opcional, para R2; o `setup-vps.sh` agenda às 03:15 no crontab do `kore`). Atualizacoes:
 `SERVICO_API=kore-api ./scripts/deploy-producao.sh`.
 
 ### Multiempresa: deploy e Super Admin

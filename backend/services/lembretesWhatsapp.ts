@@ -4,7 +4,7 @@ import type { Prisma } from '@prisma/client';
 import { prisma } from '../db';
 import type { Eventos } from '../lib/eventos';
 import { ESCOPOS } from '../../shared/escopos';
-import { formatarDataBR, horaDe } from '../../shared/datasBR';
+import { diaISODe, formatarBR, formatarDataBR, horaDe } from '../../shared/datasBR';
 import { RESPOSTA_SAIR, pedeParaSair, telefoneDoWhatsapp, telefoneParaResposta } from '../../shared/mensagemLembrete';
 import { variantesTelefone } from '../../shared/validadores';
 import { redactSensitiveData } from '../../shared/redact';
@@ -43,20 +43,15 @@ export const telefonesDoCliente = (telefone: string) => {
 
 /** Dia e mês de hoje em Brasília ("MM-DD") e a hora, para a regra do aniversário */
 const hojeEmBrasilia = (agora: Date) => {
-  const p = Object.fromEntries(new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', hourCycle: 'h23' })
-    .formatToParts(agora).map((x) => [x.type, x.value]));
-  return { diaMes: `${p.month}-${p.day}`, ano: p.year, hora: Number(p.hour) };
+  const dia = diaISODe(agora);
+  return { diaMes: dia.slice(5), ano: dia.slice(0, 4), hora: Number(formatarBR(agora, { hour: '2-digit', hourCycle: 'h23' })) };
 };
 
-/** Aniversariantes de hoje (Brasília). 29/02 é lembrado em 28/02 nos anos não bissextos */
-export const aniversariantesDeHoje = <T extends { dataNascimento: Date | null }>(clientes: T[], agora: Date) => {
+/** Dias ("MM-DD") que fazem aniversário hoje em Brasília: 29/02 é lembrado em 28/02 nos anos não bissextos */
+export const diasDeAniversarioHoje = (agora: Date) => {
   const { diaMes, ano } = hojeEmBrasilia(agora);
   const bissexto = new Date(Date.UTC(Number(ano), 1, 29)).getUTCDate() === 29;
-  return clientes.filter((c) => {
-    if (!c.dataNascimento) return false;
-    const dm = c.dataNascimento.toISOString().slice(5, 10);
-    return dm === diaMes || (!bissexto && dm === '02-29' && diaMes === '02-28');
-  });
+  return !bissexto && diaMes === '02-28' ? ['02-28', '02-29'] : [diaMes];
 };
 
 export const mensagemAniversario = (nomeCliente: string, nomeEmpresa: string) =>
@@ -65,21 +60,24 @@ export const mensagemAniversario = (nomeCliente: string, nomeEmpresa: string) =>
 const LIMITE_ANIVERSARIOS_POR_RODADA = 20;
 
 /** Parabéns uma vez por ano por cliente, das 9h às 20h de Brasília. Mesmo opt-out dos lembretes */
-const enviarAniversarios = async (provider: WhatsappProvider, nomeEmpresa: string, agora: Date) => {
+export const enviarAniversarios = async (provider: WhatsappProvider, nomeEmpresa: string, agora: Date) => {
   const { hora, ano } = hojeEmBrasilia(agora);
   if (hora < 9 || hora >= 20) return 0;
-  // shortcut: filtra dia/mês em memória (só id, nome, telefone e data); com dezenas de milhares de clientes, filtrar no SQL
-  const candidatos = await prisma.cliente.findMany({
-    where: { removidoEm: null, naoReceberWhatsapp: false, telefone: { not: null }, dataNascimento: { not: null } },
-    select: { id: true, nome: true, telefone: true, dataNascimento: true },
-  });
+  // dataNascimento é DATE (sem fuso): to_char devolve o dia gravado. RLS da empresa vale também no $queryRaw
+  const candidatos = await prisma.$queryRaw<{ id: string; nome: string; telefone: string }[]>`
+    SELECT id, nome, telefone FROM "Cliente"
+    WHERE "removidoEm" IS NULL AND "naoReceberWhatsapp" = false AND telefone IS NOT NULL
+      AND to_char("dataNascimento", 'MM-DD') = ANY(${diasDeAniversarioHoje(agora)}::text[])
+    ORDER BY id`;
   let enviados = 0;
-  for (const c of aniversariantesDeHoje(candidatos, agora).slice(0, LIMITE_ANIVERSARIOS_POR_RODADA)) {
+  for (const c of candidatos) {
+    // Limite conta só os enviados: os já parabenizados hoje (trava) não tomam a vaga dos outros
+    if (enviados >= LIMITE_ANIVERSARIOS_POR_RODADA) break;
     if (provider.podeEnviar && !provider.podeEnviar()) break;
     // Marca antes de enviar: na falha não repete (melhor perder um parabéns que mandar vários)
     if (!(await redisService.acquireLock(`aniversario:${c.id}:${ano}`, 2 * 86_400, '1'))) continue;
     try {
-      await provider.enviar(c.telefone!, mensagemAniversario(c.nome, nomeEmpresa));
+      await provider.enviar(c.telefone, mensagemAniversario(c.nome, nomeEmpresa));
       enviados += 1;
     } catch (erro) {
       console.error(`[WHATSAPP] Parabéns do cliente ${c.id} não enviado:`, mensagemDoErro(erro));

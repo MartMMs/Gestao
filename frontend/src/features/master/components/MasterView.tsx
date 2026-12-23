@@ -4,6 +4,8 @@ import { KoreLogo } from '../../../components/KoreMarca';
 import { gravarSessaoDoLogin } from '../../../AuthContext';
 import { ErroMaster, chamarMaster, sairMaster, tokenMaster, type CatalogoMaster, type EmpresaMaster, type ResumoMaster } from '../masterApi';
 import { reais, PRIMARIO, SECUNDARIO, CAMPO, CARTAO, NUM, MODULOS, testeVencido, rotuloStatus, STATUS_PONTO, linkAgendamento, linkLogin, copiar, mensagem, Aviso } from './comum';
+import { montarCsv } from '@shared/csv';
+import { baixarArquivo } from '../../../utils/baixarArquivo';
 import { useTemaKore, BotaoTema } from './TemaMaster';
 import { LoginMaster } from './LoginMaster';
 import { CriarEmpresaModal } from './CriarEmpresaModal';
@@ -118,15 +120,10 @@ export function MasterView() {
   const gerenciando = empresas.find((e) => e.id === gerenciandoId) ?? null;
   const atualizar = async () => { setAtualizando(true); setVersaoSaude((v) => v + 1); await carregar(); setAtualizando(false); setToast('Dados atualizados.'); };
   const exportarCsv = () => {
-    const campo = (v: string | number) => `"${String(v).replace(/"/g, '""')}"`;
-    const linhas = [['Nome', 'Slug', 'Status', 'Plano', 'Profissionais', 'MRR (R$)', 'WhatsApp'], ...visiveis.map((e) => [
-      e.nome, e.slug, rotuloStatus(e), e.planoNome, e.resumo.profissionais.ativos, (e.resumo.totalCentavos / 100).toFixed(2).replace('.', ','), e.contatoWhatsapp ?? '',
-    ])];
-    // BOM: o Excel abre acentos certos; ";" é o separador do Excel em pt-BR
-    const blob = new Blob(['\uFEFF' + linhas.map((l) => l.map(campo).join(';')).join('\r\n')], { type: 'text/csv;charset=utf-8' });
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(blob); a.download = `empresas-${filtro}.csv`; a.click();
-    URL.revokeObjectURL(a.href);
+    // Nome e WhatsApp vêm do teste grátis público: montarCsv neutraliza fórmulas (CSV injection)
+    baixarArquivo(`empresas-${filtro}.csv`, montarCsv([['Nome', 'Slug', 'Status', 'Plano', 'Profissionais', 'MRR (R$)', 'WhatsApp'], ...visiveis.map((e) => [
+      e.nome, e.slug, rotuloStatus(e), e.planoNome, String(e.resumo.profissionais.ativos), (e.resumo.totalCentavos / 100).toFixed(2).replace('.', ','), e.contatoWhatsapp ?? '',
+    ])]));
     setToast(`${visiveis.length} empresa(s) exportada(s).`);
   };
 

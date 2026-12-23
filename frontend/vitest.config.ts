@@ -9,7 +9,7 @@ export default defineConfig({
     globals: true,
     environment: 'node',
     // Os adapters puros do backend (sem banco) também rodam aqui
-    include: ['src/**/*.test.{ts,tsx}', '../backend/services/**/*.test.ts', '../backend/lib/**/*.test.ts'],
+    include: ['src/**/*.test.{ts,tsx}', '../backend/services/**/*.test.ts', '../backend/lib/**/*.test.ts', '../shared/**/*.test.ts'],
     clearMocks: true,
   },
   // Os testes do backend ficam fora de frontend/: o Vite 6.4.6+ só lê arquivos permitidos (correção de segurança)

@@ -148,12 +148,13 @@ function Planos({ info, onComecar }: { info?: InfoPublica; onComecar: () => void
       <ul className="mt-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         {info ? ORDEM_PLANOS.map((codigo) => {
           const p = info.planos[codigo];
+          // Destaque visual sem selo de popularidade: "mais escolhido" só com clientes reais que o comprovem
           const destaque = codigo === 'start';
           return (
             <li key={codigo} className={`${CARTAO} flex flex-col p-5 ${destaque ? 'border-2 border-[var(--kore-accent)]' : ''}`}>
               <div className="flex items-center justify-between">
                 <h3 className="font-semibold">{p.nome}</h3>
-                {destaque && <span className="rounded-md bg-[var(--kore-deep)] px-2 py-0.5 text-xs font-medium text-[var(--kore-soft)]">Mais escolhido</span>}
+                {destaque && <span className="rounded-md bg-[var(--kore-deep)] px-2 py-0.5 text-xs font-medium text-[var(--kore-soft)]">Recomendado para equipes</span>}
               </div>
               <p className="mt-4"><span className="text-3xl font-semibold tracking-tight">{reais(p.valorBaseCentavos)}</span><span className="text-sm text-[var(--k-suave)]">/mês</span></p>
               <ul className="mt-4 flex-1 space-y-2 text-sm text-[var(--k-suave)]">

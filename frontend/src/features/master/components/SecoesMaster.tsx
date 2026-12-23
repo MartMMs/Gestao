@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { chamarMaster } from '../masterApi';
 import { SECUNDARIO, CAMPO, CARTAO, NUM, mensagem, Aviso } from './comum';
+import { formatarDataHoraBR } from '@shared/datasBR';
 
 // Atividade: ações do Super Admin (gravadas na auditoria de cada empresa)
 const ACAO_ROTULO: Record<string, string> = {
@@ -9,7 +10,7 @@ const ACAO_ROTULO: Record<string, string> = {
   editar_usuario: 'Usuário editado', senha_usuario: 'Senha de usuário redefinida',
 };
 export type Atividade = { id: string; acao: string; criadoEm: string; empresa: { nome: string; slug: string } | null };
-const dataHora = (iso: string) => new Date(iso).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+const dataHora = (iso: string) => formatarDataHoraBR(iso);
 
 export function SecaoAtividade() {
   const [itens, setItens] = useState<Atividade[] | null>(null);

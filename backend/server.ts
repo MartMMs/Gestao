@@ -3,7 +3,7 @@ import { config, validarConfigProducao } from './env';
 import express, { Request, Response, NextFunction } from 'express';
 import cors, { type CorsOptions } from 'cors';
 import http from 'http';
-import { randomUUID } from 'crypto';
+import { criarRequestId } from './lib/requestId';
 import { execFileSync } from 'child_process';
 import { existsSync, readFileSync } from 'fs';
 import { Server } from 'socket.io';
@@ -83,21 +83,7 @@ if (config.trustProxy !== undefined) app.set('trust proxy', config.trustProxy);
 
 // Cabeçalhos de segurança da API (só JSON: nada aqui deve ser embutido em iframe nem interpretado como página)
 app.disable('x-powered-by');
-// Código curto por requisição: vai no cabeçalho X-Request-Id, na mensagem de erro 500 e no log, para achar a linha
-// exata quando o cliente relata uma falha. Loga só 5xx e lentas (>2 s) para não poluir; caminho sem query (LGPD)
-app.use((req, res, next) => {
-  const id = randomUUID().slice(0, 8);
-  const inicio = Date.now();
-  res.locals.requestId = id;
-  res.setHeader('X-Request-Id', id);
-  res.on('finish', () => {
-    const ms = Date.now() - inicio;
-    if (res.statusCode < 500 && ms < 2000) return;
-    const empresa = (res.locals.contexto as { empresaId: string | null } | undefined)?.empresaId ?? '-';
-    console[res.statusCode >= 500 ? 'error' : 'warn'](`[REQ ${id}] ${req.method} ${req.path} -> ${res.statusCode} em ${ms} ms (empresa ${empresa})`);
-  });
-  next();
-});
+app.use(criarRequestId(config.trustProxy !== undefined && config.trustProxy !== 0)); // TRUST_PROXY=0 = sem proxy
 app.use((_req, res, next) => {
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('X-Frame-Options', 'DENY');
@@ -148,7 +134,7 @@ app.get(['/health', '/api/health'], async (_req, res) => {
 // a autenticação troca pela do usuário logado e o /api/autoatendimento/<slug>/... pela do link
 app.use((_req, res, next) => {
   const store = { empresaId: EMPRESA_PADRAO_ID as string | null };
-  res.locals.contexto = store; // o log de requisição lê a empresa final (o 'finish' roda fora deste contexto)
+  res.locals.contexto = store; // o log de requisição (lib/requestId) lê a empresa final
   contexto.run(store, next);
 });
 // Imagens da tela de login (capa e logo): nome gerado por nós, tipo pela extensão gravada, nunca interpretadas como página

@@ -12,7 +12,8 @@ import type { DiaEscala } from '../../../utils/escalaCalculator';
 import type { usePlanejamentoEscala } from '../hooks/usePlanejamentoEscala';
 import { analisarMes, formatarHoras } from '../utils/turnos';
 import { corrigirViolacoesClt } from '../utils/modelosEscala';
-import { baixarCsv, csvHorasPrevistas } from '../utils/horasPrevistasCsv';
+import { csvHorasPrevistas } from '../utils/horasPrevistasCsv';
+import { baixarArquivo } from '../../../utils/baixarArquivo';
 import { MOTIVOS_AUSENCIA, ehAusencia } from '@shared/escala';
 
 
@@ -220,7 +221,7 @@ function HorasPrevistas({ analises, escalas, prefixoMes, mes, mesLabel, onMes }:
           <input id="horas-previstas-mes" type="month" value={mes} onChange={(e) => e.target.value && onMes(e.target.value)} className="h-10 px-3 rounded-xl bg-surface-container-low border border-outline-variant/20 text-sm text-on-surface" />
           <button
             type="button"
-            onClick={() => baixarCsv(csvHorasPrevistas(linhas.map(({ emp, ...l }) => ({ nome: emp.name, cargo: emp.cargo, ...l })), mesLabel), `horas-previstas-${mes}.csv`)}
+            onClick={() => baixarArquivo(`horas-previstas-${mes}.csv`, csvHorasPrevistas(linhas.map(({ emp, ...l }) => ({ nome: emp.name, cargo: emp.cargo, ...l })), mesLabel))}
             className="h-10 px-4 rounded-xl bg-primary text-on-primary text-xs font-bold uppercase tracking-wider hover:bg-primary-dim flex items-center gap-1"
           >
             <span className="material-symbols-outlined text-[16px]" aria-hidden="true">download</span> Exportar CSV

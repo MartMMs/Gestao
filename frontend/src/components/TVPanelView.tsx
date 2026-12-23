@@ -11,6 +11,7 @@ import { KoreLogo } from './KoreMarca';
 import { ByKoreBadge } from './ByKoreBadge';
 import { linkDeAgendamento } from '../config/hosts';
 import { usaMarcaKore, type TelaLoginEmpresa } from '@shared/loginAparencia';
+import { formatarBR, horaDe } from '@shared/datasBR';
 
 interface TVPanelViewProps {
   appointments: Appointment[];
@@ -27,7 +28,7 @@ interface TVPanelViewProps {
 // Aviso no lugar da lista quando os dados não são confiáveis; null = mostra a agenda
 export const avisoDaTv = ({ semSessao, semConexao, atualizadoEm }: Pick<TVPanelViewProps, 'semSessao' | 'semConexao' | 'atualizadoEm'>) => {
   if (!semSessao && !semConexao) return null;
-  const hora = atualizadoEm ? new Date(atualizadoEm).toLocaleTimeString('pt-BR', { timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit' }) : null;
+  const hora = atualizadoEm ? horaDe(new Date(atualizadoEm)) : null;
   return {
     titulo: semSessao ? 'Painel desconectado: chame a recepção' : 'Sem conexão: chame a recepção',
     detalhe: hora ? `Última atualização às ${hora}` : 'Ainda sem atualização da agenda',
@@ -50,11 +51,10 @@ function TVClock() {
     const timer = setInterval(() => setCurrentTime(new Date()), 1000);
     return () => clearInterval(timer);
   }, []);
-  const tz = { timeZone: 'America/Sao_Paulo' } as const;
   return (
     <div className="text-right">
-      <p className="text-5xl 2xl:text-6xl font-semibold tabular-nums leading-none text-[#F5F5F4]">{currentTime.toLocaleTimeString('pt-BR', { ...tz, hour: '2-digit', minute: '2-digit' })}</p>
-      <p className="mt-2 text-lg 2xl:text-xl text-[#A8A29E] first-letter:uppercase">{currentTime.toLocaleDateString('pt-BR', { ...tz, weekday: 'long', day: 'numeric', month: 'long' })}</p>
+      <p className="text-5xl 2xl:text-6xl font-semibold tabular-nums leading-none text-[#F5F5F4]">{horaDe(currentTime)}</p>
+      <p className="mt-2 text-lg 2xl:text-xl text-[#A8A29E] first-letter:uppercase">{formatarBR(currentTime, { weekday: 'long', day: 'numeric', month: 'long' })}</p>
     </div>
   );
 }

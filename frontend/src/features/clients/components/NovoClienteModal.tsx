@@ -78,7 +78,7 @@ export function NovoClienteModal({ onClose, setToastMessage }: { onClose: () => 
       </label>
       <label className="block text-xs font-bold text-on-surface-variant">
         Data de nascimento <span className="font-normal">(opcional)</span>
-        <input type="date" max={new Date().toISOString().slice(0, 10)} value={form.dataNascimento} onChange={alterar('dataNascimento')} className={CAMPO} />
+        <input type="date" value={form.dataNascimento} onChange={alterar('dataNascimento')} className={CAMPO} />
       </label>
       <label className="flex items-center gap-2 text-sm text-on-surface">
         <input type="checkbox" checked={naoReceberWhatsapp} onChange={(e) => setNaoReceberWhatsapp(e.target.checked)} className="w-4 h-4 rounded" />

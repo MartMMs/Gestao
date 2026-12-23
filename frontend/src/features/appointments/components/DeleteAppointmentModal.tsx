@@ -43,7 +43,7 @@ export function DeleteAppointmentModal({ appointmentId, version, onClose, onDele
         return;
       }
       if (isApiError(error) && error.status === 404) {
-        setToastMessage('Este agendamento já tinha sido excluído por outra pessoa.');
+        setToastMessage(cancelar ? 'Este agendamento não existe mais (outra pessoa o removeu). A agenda foi atualizada.' : 'Este agendamento já tinha sido excluído por outra pessoa.');
         onClose();
         return;
       }

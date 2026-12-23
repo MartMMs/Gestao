@@ -81,7 +81,11 @@ test('mensagens do lembrete: só a gestão salva; chave errada é recusada; a co
     const certa = await request.put(`${apiBase()}/whatsapp/mensagens`, { headers: admin, data: { mensagens: ['Oi {nome}, até {horario}'], pedeConfirmacao: true } });
     expect(certa.status(), await certa.text()).toBe(200);
     const gravado = await (await request.get(`${apiBase()}/whatsapp/mensagens`, { headers: admin })).json();
-    expect(gravado).toEqual({ mensagens: ['Oi {nome}, até {horario}'], pedeConfirmacao: true });
+    expect(gravado).toEqual({ mensagens: ['Oi {nome}, até {horario}'], pedeConfirmacao: true, aniversario: false });
+    // Pedido sem as opções não desliga nada; tipo errado é recusado
+    expect((await request.put(`${apiBase()}/whatsapp/mensagens`, { headers: admin, data: { mensagens: ['Oi {nome}'] } })).status()).toBe(200);
+    expect((await (await request.get(`${apiBase()}/whatsapp/mensagens`, { headers: admin })).json()).pedeConfirmacao).toBe(true);
+    expect((await request.put(`${apiBase()}/whatsapp/mensagens`, { headers: admin, data: { mensagens: ['Oi {nome}'], aniversario: 'sim' } })).status()).toBe(400);
   } finally {
     await request.put(`${apiBase()}/whatsapp/mensagens`, { headers: admin, data: antes });
   }
