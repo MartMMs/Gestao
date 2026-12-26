@@ -1,15 +1,16 @@
 import { formatarDataBR } from '@shared/datasBR';
 import { horasDaGrade, useFuncionamento } from '../config/funcionamento';
 import React, { useState, useMemo, useEffect, useCallback } from 'react';
-import { funcionamentoNaData, horarioParaMinutos, INTERVALO_AGENDAMENTO_MIN, minutoDentroDoBloqueio, validarHorarioAgendamento } from '@shared/agenda';
+import { funcionamentoNaData, horarioParaMinutos, instanteNoFuso, INTERVALO_AGENDAMENTO_MIN, minutoDentroDoBloqueio, validarHorarioAgendamento } from '@shared/agenda';
 import { useToast } from '../hooks/useToast';
 import { useModal } from '../hooks/useModal';
 import { Employee, Appointment, Service, Client } from '../types';
-import { getBrazilCurrentMinuteOfDay, getLocalTodayString, getDuration, matchesAppointmentSearch } from '../features/appointments/utils/appointmentCore';
+import { estaSemBaixa, getBrazilCurrentMinuteOfDay, getBrazilCurrentTimeString, getLocalTodayString, getDuration, resumoDoProfissional, matchesAppointmentSearch } from '../features/appointments/utils/appointmentCore';
 import { SCHEDULE_CONFIG } from '../config/scheduleConfig';
 import { SupervisorClientesTab } from '../features/clients/components';
 import { motion } from 'motion/react';
 import { BookingModal, EditAppointmentModal, DeleteAppointmentModal } from '../features/appointments/components';
+import { ConfirmDialog } from './ConfirmDialog';
 import { UpcomingAppointmentsModal } from './UpcomingAppointmentsModal';
 import { useScheduleModals } from '../features/appointments/hooks';
 import { ScheduleRulerGrid } from './ScheduleRulerGrid';
@@ -114,31 +115,39 @@ export function CollaboratorView({
   const { completedCount, nextClient, temAtendimentoHoje } = useMemo(() => {
     const todayStr = getLocalTodayString();
     const doDia = myAppointments.filter(a => a.date === todayStr && a.status !== 'cancelled');
-    const next = myAppointments
-      .filter(a => a.date === todayStr && a.status === 'scheduled')
-      .sort((a, b) => a.time.localeCompare(b.time))[0];
+    const { concluidosNoMes, proximo } = resumoDoProfissional(myAppointments, todayStr, getBrazilCurrentTimeString());
 
     return {
-      completedCount: currentUser.completedServices,
-      nextClient: next,
+      completedCount: concluidosNoMes,
+      nextClient: proximo,
       temAtendimentoHoje: doDia.length > 0,
     };
-  }, [myAppointments, currentUser]);
+  }, [myAppointments, currentMinute]);
 
   const [completingId, setCompletingId] = useState<string | null>(null);
 
-  const handleComplete = async (id: string) => {
-    if (completingId === id) return;
-    setCompletingId(id);
+  // Concluir entra no faturamento e só a supervisão reabre: sempre com confirmação, como na agenda da recepção
+  const [aConcluir, setAConcluir] = useState<Appointment | null>(null);
+  const confirmarConclusao = async () => {
+    if (!aConcluir || completingId) return;
+    setCompletingId(aConcluir.id);
     try {
-      await onCompleteAppointment(id);
+      await onCompleteAppointment(aConcluir.id);
       setToastMessage('Atendimento concluído com sucesso!');
     } catch (error) {
       setErrorMessage(error instanceof Error ? error.message : 'Não foi possível concluir o atendimento.');
     } finally {
+      setAConcluir(null);
       setCompletingId(null);
     }
   };
+  // Mudou (outra pessoa, tempo real) com a confirmação aberta: ela fecha, em vez de concluir algo que já não está na tela
+  useEffect(() => {
+    if (!aConcluir || completingId) return;
+    if (myAppointments.find((a) => a.id === aConcluir.id)?.version === aConcluir.version) return;
+    setAConcluir(null);
+    setErrorMessage('Este atendimento mudou enquanto a confirmação estava aberta. Confira a agenda e tente de novo.');
+  }, [myAppointments, aConcluir, completingId]);
 
   const handleGridClick = useCallback((e: React.MouseEvent<HTMLDivElement>, empId: string) => {
     if (e.target !== e.currentTarget) return; // ignore clicks on events
@@ -214,14 +223,10 @@ export function CollaboratorView({
       {/* Agenda pessoal (profissional); a recepção usa a agenda da casa logo abaixo */}
       {!agendaDaCasa && (<>
       {/* Cards de Estatísticas */}
-      <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className={`grid grid-cols-1 sm:grid-cols-3 gap-6 mb-8 ${activeTab === 'agenda' ? '' : 'hidden'}`}>
+      <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className={`grid grid-cols-2 gap-3 sm:gap-6 mb-8 ${activeTab === 'agenda' ? '' : 'hidden'}`}>
         <div className="bg-surface-container-lowest p-6 rounded-3xl border border-outline-variant/10 shadow-sm">
-          <p className="text-[11px] font-bold text-on-surface-variant uppercase tracking-widest mb-2">Atendimentos Concluídos</p>
+          <p className="text-[11px] font-bold text-on-surface-variant uppercase tracking-widest mb-2">Concluídos (no mês)</p>
           <p className="text-4xl font-headline text-primary">{completedCount}</p>
-        </div>
-        <div className="bg-surface-container-lowest p-6 rounded-3xl border border-outline-variant/10 shadow-sm">
-          <p className="text-[11px] font-bold text-on-surface-variant uppercase tracking-widest mb-2">Sua Média</p>
-          <p className="text-sm text-on-surface-variant mt-3">Sem avaliações</p>
         </div>
         <div className="bg-surface-container-lowest p-6 rounded-3xl border border-outline-variant/10 shadow-sm">
           <p className="text-[11px] font-bold text-on-surface-variant uppercase tracking-widest mb-2">Próximo Cliente (Hoje)</p>
@@ -233,7 +238,7 @@ export function CollaboratorView({
               </div>
             </div>
           ) : (
-            <p className="text-sm text-on-surface-variant italic mt-2">{temAtendimentoHoje ? 'Agenda de hoje finalizada.' : 'Nenhum atendimento agendado para hoje.'}</p>
+            <p className="text-sm text-on-surface-variant italic mt-2">{temAtendimentoHoje ? 'Sem mais horários hoje.' : 'Nenhum atendimento agendado para hoje.'}</p>
           )}
         </div>
       </motion.div>
@@ -250,6 +255,7 @@ export function CollaboratorView({
                 type="text"
                 value={scheduleSearchTerm}
                 onChange={e => setScheduleSearchTerm(e.target.value)}
+                aria-label="Buscar na minha agenda"
                 placeholder="Buscar cliente ou serviço..."
                 className="w-full pl-10 pr-4 py-2 bg-surface-container-low border border-outline-variant/30 text-sm rounded-xl focus:ring-1 focus:ring-primary text-on-surface"
               />
@@ -258,6 +264,7 @@ export function CollaboratorView({
           <div className="flex flex-wrap items-center gap-2 w-full lg:w-auto">
             <input 
               type="date" 
+              aria-label="Dia da agenda"
               value={receptionDate} 
               onChange={e => setReceptionDate(e.target.value)}
               className="w-full sm:w-auto bg-surface-container-low border border-outline-variant/30 text-sm rounded-xl focus:ring-1 focus:ring-primary text-on-surface px-4 py-2 cursor-pointer"
@@ -318,21 +325,23 @@ export function CollaboratorView({
               {/* Agendamentos */}
               {filteredAppointmentsForSelectedDate.map(app => {
                 const isCompleted = app.status === 'completed';
-                const appDateTime = new Date(`${app.date}T${app.time}:00`);
-                const isPastDay = app.date < todayStr;
-                const isNoShow = !isCompleted && isPastDay;
+                const appDateTime = instanteNoFuso(app.date, app.time);
+                const isNoShow = app.status === 'no_show';
+                const semBaixa = estaSemBaixa(app, services, currentMinute);
                 
                 const top = (horarioParaMinutos(app.time) - horaInicioGrade * 60) * MINUTE_HEIGHT;
                 
                 const durationMins = getDuration(app.services, services);
                 const height = Math.max(durationMins * MINUTE_HEIGHT, 30);
 
-                const delayMinutes = (!isCompleted && isTodayView && currentMinute > appDateTime) 
+                const delayMinutes = (app.status === 'scheduled' && !semBaixa && isTodayView && currentMinute > appDateTime)
                   ? Math.floor((currentMinute.getTime() - appDateTime.getTime()) / 60000) 
                   : 0;
 
-                const cardStatusClass = isCompleted ? "bg-surface-container-low/80 border-outline-variant/30 opacity-70" : (isNoShow || delayMinutes > 0) ? "bg-error-container/20 border-error/40 shadow-sm" : "bg-surface-container-lowest border-primary/20 shadow-md";
-                const sideColorClass = isCompleted ? "bg-outline-variant/50" : (isNoShow || delayMinutes > 0) ? "bg-error" : "bg-primary";
+                const podeConcluir = semBaixa || delayMinutes > 0;
+
+                const cardStatusClass = isCompleted ? "bg-surface-container-low/80 border-outline-variant/30 opacity-70" : (isNoShow || semBaixa || delayMinutes > 0) ? "bg-error-container/20 border-error/40 shadow-sm" : "bg-surface-container-lowest border-primary/20 shadow-md";
+                const sideColorClass = isCompleted ? "bg-outline-variant/50" : (isNoShow || semBaixa || delayMinutes > 0) ? "bg-error" : "bg-primary";
 
                 return (
                   <div
@@ -342,29 +351,29 @@ export function CollaboratorView({
                     style={{ top, height }}
                   >
                     <div className={`absolute top-0 bottom-0 left-0 w-1.5 ${sideColorClass}`}></div>
-                    <div className="pl-3 pr-2 py-1.5 flex flex-col h-full">
-                      <div className="flex justify-between items-start">
-                        <span className={`text-xs font-bold leading-none ${isCompleted ? 'text-on-surface-variant line-through' : (isNoShow || delayMinutes > 0) ? 'text-error' : 'text-primary'}`}>{app.time}</span>
-                        {!isCompleted && (
-                          <div className="flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity bg-surface-container-lowest/90 rounded-full shadow-sm p-1 border border-outline-variant/20 absolute right-1.5 top-1.5 z-30">
-                            <button onClick={(e) => { e.stopPropagation(); void handleComplete(app.id); }} disabled={completingId === app.id} className="text-on-surface-variant hover:text-primary p-1 rounded-full flex items-center justify-center disabled:opacity-40" title="Concluir Atendimento">
+                    {/* No toque os botões ficam sempre visíveis: o texto termina antes deles */}
+                    <div className={`pl-3 py-1.5 flex flex-col h-full pr-2 ${app.status !== 'scheduled' ? '' : podeConcluir ? '[@media(hover:none)]:pr-20' : '[@media(hover:none)]:pr-12'}`}>
+                      <div className="flex items-start gap-2">
+                        <span className={`text-xs font-bold leading-none shrink-0 ${isCompleted ? 'text-on-surface-variant' : (isNoShow || semBaixa || delayMinutes > 0) ? 'text-error' : 'text-primary'}`}>{app.time}</span>
+                        {/* Atendimento curto: o nome vai na linha do horário, senão fica cortado */}
+                        {height <= 45 && <h5 className="font-bold text-on-surface text-xs leading-none truncate" title={app.clientName}>{app.clientName}</h5>}
+                        {height > 45 && delayMinutes > 0 && <span className="bg-error/10 text-error text-[11px] leading-none py-0.5 px-1.5 rounded font-bold">{delayMinutes}m atraso</span>}
+                        {height > 45 && isNoShow && <span className="bg-error/10 text-error text-[11px] leading-none py-0.5 px-1.5 rounded font-bold">Falta</span>}
+                        {height > 45 && semBaixa && <span className="bg-error/10 text-error text-[11px] leading-none py-0.5 px-1.5 rounded font-bold">Sem baixa</span>}
+                        {app.status === 'scheduled' && (
+                          <div className={`flex items-center gap-1 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 [@media(hover:none)]:opacity-100 transition-opacity bg-surface-container-lowest/90 rounded-full absolute right-1.5 z-30 ${height > 45 ? 'top-1.5 p-1 shadow-sm border border-outline-variant/20' : 'inset-y-0'}`}>
+                            {podeConcluir && <button type="button" aria-label={`Concluir o atendimento de ${app.clientName}`} onClick={(e) => { e.stopPropagation(); setAConcluir(app); }} className="text-on-surface-variant hover:text-primary p-1 rounded-full flex items-center justify-center disabled:opacity-40" title="Concluir Atendimento">
                               <span className="material-symbols-outlined text-base">check_circle</span>
-                            </button>
-                            <button onClick={(e) => { e.stopPropagation(); handleDeleteAppointmentClick(app.id); }} className="text-on-surface-variant hover:text-error p-1 rounded-full" title="Cancelar Agendamento">
+                            </button>}
+                            <button type="button" aria-label={`Cancelar o agendamento de ${app.clientName}`} onClick={(e) => { e.stopPropagation(); handleDeleteAppointmentClick(app.id); }} className="text-on-surface-variant hover:text-error p-1 rounded-full flex items-center justify-center" title="Cancelar Agendamento">
                               <span className="material-symbols-outlined text-base">cancel</span>
                             </button>
                           </div>
                         )}
                       </div>
-                      <h5 className="font-bold text-on-surface text-sm leading-tight truncate mt-1" title={app.clientName}>{app.clientName}</h5>
+                      {height > 45 && <h5 className="font-bold text-on-surface text-sm leading-tight truncate shrink-0 mt-1" title={app.clientName}>{app.clientName}</h5>}
                       {height > 45 && <p className="text-xs text-on-surface-variant leading-tight line-clamp-2 mt-1" title={app.services.join(', ')}>{app.services.join(', ')}</p>}
                       {height > 70 && app.observation && <p className="text-[11px] text-on-surface-variant my-1.5 italic border-l-2 border-outline-variant/30 pl-2 line-clamp-2" title={app.observation}>{app.observation}</p>}
-                      {height > 55 && (
-                        <div className="mt-auto flex gap-1.5 pt-1.5 border-t border-outline-variant/10">
-                          {delayMinutes > 0 && <span className="bg-error/10 text-error text-[10px] px-1.5 rounded font-bold">{delayMinutes}m atraso</span>}
-                          {isNoShow && <span className="bg-error/10 text-error text-[10px] px-1.5 rounded font-bold">Falta</span>}
-                        </div>
-                      )}
                     </div>
                   </div>
                 );
@@ -449,6 +458,20 @@ export function CollaboratorView({
           setToastMessage={setToastMessage}
         />
       )}
+
+      <ConfirmDialog
+        open={Boolean(aConcluir)}
+        icon="task_alt"
+        tone="primary"
+        title="Concluir atendimento?"
+        description={aConcluir ? `${aConcluir.clientName}, ${formatarDataBR(aConcluir.date)} às ${aConcluir.time}. Depois de concluído, só a supervisão pode reabrir.` : ''}
+        confirmLabel="Concluir"
+        confirmingLabel="Salvando..."
+        cancelLabel="Voltar"
+        isSubmitting={Boolean(completingId)}
+        onConfirm={confirmarConclusao}
+        onClose={() => { if (!completingId) setAConcluir(null); }}
+      />
 
       {appointmentToDelete && onDeleteAppointment && (
         <DeleteAppointmentModal

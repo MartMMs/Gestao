@@ -128,7 +128,7 @@ test('tela: supervisão muda o horário, o administrador vê o mesmo e salvar a 
   await gravarConfirmando(request, { horaAbertura: '09:00', horaFechamento: '21:00', horaLimiteAgendamento: null, diasFuncionamento: [1, 2, 3, 4, 5, 6] });
   await page.goto('/');
   await loginPelaTela(page, CONTAS.supervisor);
-  await page.getByRole('button', { name: /Totem & Autoatendimento/i }).click();
+  await page.getByRole('button', { name: 'Configurações', exact: true }).click();
   const cartao = page.getByRole('form', { name: 'Horário de funcionamento' });
   await expect(cartao.getByRole('button', { name: 'Nada alterado' })).toBeDisabled();
   await cartao.getByLabel('Fechamento').fill('22:00');
@@ -202,7 +202,7 @@ test('tela: supervisão fecha uma data pelo cartão de horário', async ({ page,
   const data = proximo(2, 20);
   await page.goto('/');
   await loginPelaTela(page, CONTAS.supervisor);
-  await page.getByRole('button', { name: /Totem & Autoatendimento/i }).click();
+  await page.getByRole('button', { name: 'Configurações', exact: true }).click();
   const cartao = page.getByRole('form', { name: 'Horário de funcionamento' });
   // Data passada digitada no teclado: não entra (o min do campo só limita o calendário)
   const ontem = new Date(Date.now() - 86_400_000).toLocaleDateString('en-CA', { timeZone: 'America/Sao_Paulo' });

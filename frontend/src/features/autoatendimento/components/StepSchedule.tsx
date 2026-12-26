@@ -181,8 +181,8 @@ export function StepSchedule({ services, service, pessoas = 1, tempoLockMinutos 
             <span className="material-symbols-outlined text-[17px]">{icon}</span>
           </div>
           <span>{title}</span>
-          <span className="text-xs text-on-surface-variant/70 font-normal">
-            ({items.filter((i) => i.disponivel).length} vagas livres)
+          <span className="text-xs text-on-surface-variant font-normal">
+            ({items.filter((i) => i.disponivel).length} {items.filter((i) => i.disponivel).length === 1 ? 'vaga livre' : 'vagas livres'})
           </span>
         </div>
         <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-2.5">

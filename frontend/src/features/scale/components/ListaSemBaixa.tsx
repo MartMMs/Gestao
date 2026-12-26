@@ -1,13 +1,11 @@
 import { formatarDataBR } from '@shared/datasBR';
 import React, { useMemo } from 'react';
-import { instanteNoFuso } from '@shared/agenda';
-import { semBaixaVencido } from '@shared/statusAgendamento';
 import type { Appointment, Employee, Service } from '../../../types';
-import { getDuration } from '../../appointments/utils/appointmentCore';
+import { estaSemBaixa } from '../../appointments/utils/appointmentCore';
 
 /** Atendimentos que já terminaram e ninguém concluiu nem marcou falta (mesma regra da grade e do relatório), do mais antigo */
 export const atendimentosSemBaixa = (appointments: Appointment[], services: Service[], agora: Date) => appointments
-  .filter((app) => semBaixaVencido({ status: app.status, inicio: instanteNoFuso(app.date, app.time), servicos: [{ duracao: getDuration(app.services, services) }] }, agora))
+  .filter((app) => estaSemBaixa(app, services, agora))
   .sort((a, b) => `${a.date} ${a.time}`.localeCompare(`${b.date} ${b.time}`));
 
 // shortcut: o relógio só é relido quando a agenda muda; um atendimento que acabou agora entra na próxima atualização

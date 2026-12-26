@@ -9,7 +9,7 @@ export const VARIAVEIS_LEMBRETE = [
   { chave: 'horario', explicacao: 'Hora do atendimento', exemplo: '10:30' },
   { chave: 'dia da semana', explicacao: 'Dia da semana do atendimento', exemplo: 'quinta-feira' },
   { chave: 'numero da reserva', explicacao: 'Código da reserva, para mostrar na recepção', exemplo: 'AG-1A2B3C' },
-  { chave: 'nome da empresa', explicacao: 'Nome da casa, como está em Empresa & Segmento', exemplo: 'Spa Exemplo' },
+  { chave: 'nome da empresa', explicacao: 'Nome da casa, como aparece no topo do sistema', exemplo: 'Spa Exemplo' },
   { chave: 'telefone da empresa', explicacao: 'Telefone de contato da casa', exemplo: '(11) 99999-8888' },
   { chave: 'endereco', explicacao: 'Endereço da casa', exemplo: 'Av. Principal, 1000' },
 ] as const;

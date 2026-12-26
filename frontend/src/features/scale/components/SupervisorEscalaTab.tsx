@@ -455,9 +455,9 @@ export function SupervisorEscalaTab({ employees, appointments, services, clients
       {/* Calendário Lateral (Esquerda) */}
       <div className="w-full lg:w-80 bg-surface-container-lowest p-6 rounded-3xl border border-outline-variant/10 shadow-sm h-fit shrink-0 lg:sticky lg:top-24">
         <div className="flex justify-between items-center mb-6">
-           <button onClick={handlePrevMonth} className="p-1.5 hover:bg-surface-container rounded-full text-on-surface-variant transition-colors"><span className="material-symbols-outlined text-[18px]">chevron_left</span></button>
+           <button type="button" aria-label="Voltar o calendário" onClick={handlePrevMonth} className="p-2.5 hover:bg-surface-container rounded-full text-on-surface-variant transition-colors"><span className="material-symbols-outlined text-[18px]" aria-hidden="true">chevron_left</span></button>
            <h3 className="text-sm font-bold text-primary uppercase tracking-widest">{monthNames[month]} {year}</h3>
-           <button onClick={handleNextMonth} className="p-1.5 hover:bg-surface-container rounded-full text-on-surface-variant transition-colors"><span className="material-symbols-outlined text-[18px]">chevron_right</span></button>
+           <button type="button" aria-label="Avançar o calendário" onClick={handleNextMonth} className="p-2.5 hover:bg-surface-container rounded-full text-on-surface-variant transition-colors"><span className="material-symbols-outlined text-[18px]" aria-hidden="true">chevron_right</span></button>
         </div>
         <div className="grid grid-cols-7 gap-1 text-center mb-2">
            {dayNames.map(day => <span key={day} className="text-[11px] font-bold text-on-surface-variant uppercase">{day}</span>)}
@@ -474,7 +474,7 @@ export function SupervisorEscalaTab({ employees, appointments, services, clients
              const isPast = dStr < todayStr;
              const reduzida = !isPast && coverage.availableCount < coverage.ideal;
              let heatClass = isPast
-               ? 'text-on-surface-variant/50 hover:bg-surface-container'
+               ? 'text-on-surface-variant hover:bg-surface-container'
                : 'bg-surface-container-low text-on-surface border border-outline-variant/20 hover:bg-surface-container';
              
              if (isSelected) {
@@ -551,7 +551,7 @@ export function SupervisorEscalaTab({ employees, appointments, services, clients
                 {folgasHoje.map((item) => (
                   <li key={item.id} className="flex items-center justify-between gap-2 text-xs">
                     <span className="font-medium text-on-surface truncate">{item.nome}</span>
-                    <span className="shrink-0 text-[10px] font-bold uppercase tracking-wider text-error bg-error/10 px-2 py-0.5 rounded-full">{item.status.label}</span>
+                    <span className="shrink-0 text-[11px] font-bold uppercase tracking-wider text-error bg-error/10 px-2 py-0.5 rounded-full">{item.status.label}</span>
                   </li>
                 ))}
               </ul>
@@ -685,16 +685,16 @@ export function SupervisorEscalaTab({ employees, appointments, services, clients
                 <div key={emp.id} className="flex-1 min-w-55 p-2 text-center border-r border-outline-variant/10">
                   <img src={emp.avatar} alt={emp.name} className="w-9 h-9 mx-auto rounded-full border-2 border-surface-container shadow-sm object-cover" />
                   <h4 className="font-bold text-on-surface text-xs mt-1 truncate">{emp.name.split(' ')[0]}</h4>
-                  <p className="text-[10px] text-on-surface-variant uppercase tracking-widest truncate">{emp.specialty}</p>
+                  <p className="text-[11px] text-on-surface-variant uppercase tracking-widest truncate">{emp.specialty}</p>
                         {(() => {
                           const dayStatus = dayStatusByEmployee.get(emp.id);
                           if (!dayStatus) return null;
                           return (
                             <div className="mt-1 flex flex-col items-center gap-0.5">
-                              <span className={`text-[10px] uppercase tracking-widest px-2 py-0.5 rounded-full border ${dayStatus.isAllDayUnavailable ? 'bg-error/10 text-error border-error/20' : 'bg-amber-500/10 text-amber-400 border-amber-400/30'}`}>
+                              <span className={`text-[11px] uppercase tracking-widest px-2 py-0.5 rounded-full border ${dayStatus.isAllDayUnavailable ? 'bg-error/10 text-error border-error/20' : 'bg-amber-500/10 text-amber-400 border-amber-400/30'}`}>
                                 {dayStatus.label}
                               </span>
-                              <p className="text-[10px] text-on-surface-variant uppercase tracking-widest truncate max-w-full">{dayStatus.reason}</p>
+                              <p className="text-[11px] text-on-surface-variant uppercase tracking-widest truncate max-w-full">{dayStatus.reason}</p>
                             </div>
                           );
                         })()}

@@ -7,7 +7,7 @@ export function ByKoreBadge({ className = '', href }: { className?: string; href
       by Kore
     </>
   );
-  const classes = `inline-flex items-center gap-2 text-sm font-semibold normal-case tracking-normal text-on-surface-variant/80 select-none ${className}`;
+  const classes = `inline-flex items-center gap-2 text-sm font-semibold normal-case tracking-normal text-on-surface-variant select-none ${className}`;
   return href
     ? <a href={href} target="_blank" rel="noopener" className={`${classes} min-h-11 hover:text-on-surface-variant`} aria-label="by Kore (abre a página da Kore em nova aba)">{conteudo}</a>
     : <span className={classes}>{conteudo}</span>;

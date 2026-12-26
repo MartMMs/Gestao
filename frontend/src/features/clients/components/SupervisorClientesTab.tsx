@@ -222,7 +222,7 @@ export function SupervisorClientesTab({ appointments, services, onEditClient, on
   return (
     <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }}>
       <div className="bg-surface-container-lowest p-8 rounded-3xl border border-outline-variant/10 shadow-sm">
-        <div className="flex flex-col md:flex-row justify-between items-start md:items-center mb-6 gap-4">
+        <div className="flex flex-col xl:flex-row justify-between items-start xl:items-center mb-6 gap-4">
           <div>
             <h3 className="text-2xl font-headline text-primary flex items-center gap-2">
               Base de Clientes
@@ -232,8 +232,8 @@ export function SupervisorClientesTab({ appointments, services, onEditClient, on
             </h3>
             <p className="text-sm text-on-surface-variant">Gerencie o cadastro e histórico dos seus clientes.</p>
           </div>
-          <div className="flex w-full md:w-auto flex-col sm:flex-row sm:flex-wrap gap-3">
-            <div className="relative w-full sm:w-72">
+          <div className="flex w-full xl:w-auto flex-col sm:flex-row sm:flex-wrap gap-3">
+            <div className="relative w-full sm:w-64">
               <span className="material-symbols-outlined absolute left-4 top-1/2 -translate-y-1/2 text-on-surface-variant" aria-hidden="true">search</span>
               <input autoComplete="off"
                 type="search"
@@ -271,8 +271,8 @@ export function SupervisorClientesTab({ appointments, services, onEditClient, on
             <thead className="bg-surface-container-low">
               <tr>
                 <th className="py-3 px-4 text-[11px] font-bold text-on-surface-variant uppercase tracking-widest">Nome</th>
-                <th className="py-3 px-4 text-[11px] font-bold text-on-surface-variant uppercase tracking-widest">CPF</th>
-                <th className="py-3 px-4 text-[11px] font-bold text-on-surface-variant uppercase tracking-widest">Telefone</th>
+                <th className="py-3 px-4 text-[11px] font-bold text-on-surface-variant uppercase tracking-widest hidden md:table-cell">CPF</th>
+                <th className="py-3 px-4 text-[11px] font-bold text-on-surface-variant uppercase tracking-widest hidden sm:table-cell">Telefone</th>
                 <th className="py-3 px-4 text-[11px] font-bold text-on-surface-variant uppercase tracking-widest hidden lg:table-cell">Perfil Clínico</th>
                 <th className="py-3 px-4 text-[11px] font-bold text-on-surface-variant uppercase tracking-widest hidden md:table-cell">Observações</th>
                 <th className="py-3 px-4 text-[11px] font-bold text-on-surface-variant uppercase tracking-widest text-right">Ações</th>
@@ -285,13 +285,13 @@ export function SupervisorClientesTab({ appointments, services, onEditClient, on
                 const preferenciasCliente = extrairListaTexto(parsedObs.anamData.preferencia, client.preferencias);
                 return (
                 <tr key={client.id} className="border-t border-outline-variant/10 hover:bg-surface/50">
-                  <td className="py-4 px-4 text-sm font-medium text-on-surface"><button type="button" onClick={() => setFichaClientId(client.id)} className="text-left hover:text-primary hover:underline">{client.nome}</button>{client.codigo ? <span className="ml-2 font-mono text-xs text-on-surface-variant">#{client.codigo}</span> : null}<AvisoCliente semFicha={client.temAnamnese === false} />{gestao && client.bloqueadoAutoatendimento && <span className="ml-2 inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider bg-surface-container text-on-surface-variant" title="Agendamento online bloqueado"><span className="material-symbols-outlined text-[11px]" aria-hidden="true">block</span>Online bloqueado</span>}</td>
-                  <td className="py-4 px-4 text-sm text-on-surface-variant">{client.cpf ? formatCpf(client.cpf) : '-'}</td>
-                  <td className="py-4 px-4 text-sm text-on-surface-variant whitespace-nowrap">{client.telefone ? formatPhone(client.telefone) : '-'}</td>
+                  <td className="py-4 px-4 text-sm font-medium text-on-surface"><button type="button" onClick={() => setFichaClientId(client.id)} className="text-left min-h-6 hover:text-primary hover:underline">{client.nome}</button>{client.codigo ? <span className="ml-2 font-mono text-xs text-on-surface-variant">#{client.codigo}</span> : null}{/* Celular: sem a coluna Telefone, para as ações caberem na tela */}{client.telefone ? <span className="block text-xs text-on-surface-variant sm:hidden">{formatPhone(client.telefone)}</span> : null}<AvisoCliente semFicha={client.temAnamnese === false} />{gestao && client.bloqueadoAutoatendimento && <span className="ml-2 inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 text-[11px] font-bold uppercase tracking-wider bg-surface-container text-on-surface-variant" title="Agendamento online bloqueado"><span className="material-symbols-outlined text-[11px]" aria-hidden="true">block</span>Online bloqueado</span>}</td>
+                  <td className="py-4 px-4 text-sm text-on-surface-variant hidden md:table-cell">{client.cpf ? formatCpf(client.cpf) : '-'}</td>
+                  <td className="py-4 px-4 text-sm text-on-surface-variant whitespace-nowrap hidden sm:table-cell">{client.telefone ? formatPhone(client.telefone) : '-'}</td>
                   <td className="py-4 px-4 text-xs hidden lg:table-cell">
                     <div className="flex flex-wrap gap-1">
-                      {alergiasCliente.length > 0 && <span className="bg-error/10 text-error px-2 py-0.5 rounded font-bold uppercase tracking-wider text-[10px] flex items-center gap-1"><span className="material-symbols-outlined text-[11px]">medical_information</span> Alergias</span>}
-                      {preferenciasCliente.length > 0 && <span className="bg-tertiary/10 text-tertiary px-2 py-0.5 rounded font-bold uppercase tracking-wider text-[10px] flex items-center gap-1"><span className="material-symbols-outlined text-[11px]">favorite</span> Preferências</span>}
+                      {alergiasCliente.length > 0 && <span className="bg-error/10 text-error px-2 py-0.5 rounded font-bold uppercase tracking-wider text-[11px] flex items-center gap-1"><span className="material-symbols-outlined text-[11px]">medical_information</span> Alergias</span>}
+                      {preferenciasCliente.length > 0 && <span className="bg-tertiary/10 text-tertiary px-2 py-0.5 rounded font-bold uppercase tracking-wider text-[11px] flex items-center gap-1"><span className="material-symbols-outlined text-[11px]">favorite</span> Preferências</span>}
                       <SeloAlertaClinico alertas={client.alertasClinicos} />
                       {!alergiasCliente.length && !preferenciasCliente.length && !client.alertasClinicos?.length && <span className="text-on-surface-variant opacity-50">-</span>}
                     </div>
@@ -299,7 +299,7 @@ export function SupervisorClientesTab({ appointments, services, onEditClient, on
                   <td className="py-4 px-4 text-xs text-on-surface-variant max-w-xs truncate hidden md:table-cell" title={parsedObs.note}>
                     {parsedObs.note || 'Nenhuma'}
                   </td>
-                  <td className="py-4 px-4 text-right whitespace-nowrap">
+                  <td className="py-4 px-2 sm:px-4 text-right sm:whitespace-nowrap">
                     <button
                       type="button"
                       onClick={() => setHistoryClient(client)}
@@ -371,10 +371,12 @@ export function SupervisorClientesTab({ appointments, services, onEditClient, on
         {totalPages > 1 && (
           <div className="flex justify-between items-center mt-6 pt-4 border-t border-outline-variant/10">
             <span className="text-xs text-on-surface-variant">
-              Pagina <strong>{currentPage}</strong> de <strong>{totalPages}</strong> ({totalClients} clientes)
+              Página <strong>{currentPage}</strong> de <strong>{totalPages}</strong> ({totalClients} clientes)
             </span>
             <div className="flex items-center gap-2">
               <button
+                type="button"
+                aria-label="Página anterior"
                 onClick={() => setCurrentPage(p => Math.max(1, p - 1))}
                 disabled={currentPage === 1}
                 className="p-2 rounded-full border border-outline-variant/20 text-on-surface-variant disabled:opacity-30 hover:bg-surface-container"
@@ -382,6 +384,8 @@ export function SupervisorClientesTab({ appointments, services, onEditClient, on
                 <span className="material-symbols-outlined">chevron_left</span>
               </button>
               <button
+                type="button"
+                aria-label="Próxima página"
                 onClick={() => setCurrentPage(p => Math.min(totalPages, p + 1))}
                 disabled={currentPage === totalPages}
                 className="p-2 rounded-full border border-outline-variant/20 text-on-surface-variant disabled:opacity-30 hover:bg-surface-container"
@@ -562,7 +566,7 @@ export function SupervisorClientesTab({ appointments, services, onEditClient, on
           <div role="dialog" aria-modal="true" aria-label="Histórico de Serviços" className="bg-surface-container-lowest p-8 rounded-3xl shadow-xl max-w-2xl w-full border border-outline-variant/20 max-h-[85vh] overflow-y-auto">
             <div className="flex justify-between items-center mb-4">
               <h2 className="text-2xl font-headline text-primary">Histórico de Serviços</h2>
-              <button onClick={() => setHistoryClient(null)} className="p-2 hover:bg-surface-container rounded-full text-on-surface-variant">
+              <button type="button" onClick={() => setHistoryClient(null)} aria-label="Fechar" className="p-2 hover:bg-surface-container rounded-full text-on-surface-variant">
                 <span className="material-symbols-outlined">close</span>
               </button>
             </div>
@@ -644,14 +648,14 @@ export function SupervisorClientesTab({ appointments, services, onEditClient, on
                       <p className="text-lg font-headline text-primary">{completedFiltered.length}</p>
                     </div>
                     <div className="bg-surface-container-low border border-outline-variant/20 rounded-xl px-4 py-3">
-                      <p className="text-[11px] font-bold uppercase tracking-widest text-on-surface-variant truncate">Receita LTV</p>
+                      <p className="text-[11px] font-bold uppercase tracking-widest text-on-surface-variant truncate">Total gasto</p>
                       <p className="text-lg font-headline text-primary">
                         {formatarReais(totalSpent)}
                       </p>
                     </div>
                     <div className="bg-surface-container-low border border-outline-variant/20 rounded-xl px-4 py-3 col-span-2 sm:col-span-1">
-                      <p className="text-[11px] font-bold uppercase tracking-widest text-on-surface-variant truncate">Taxa de Faltas (No-Show)</p>
-                      <p className={`text-lg font-headline ${noShows.length > 0 ? 'text-error' : 'text-on-surface'}`}>{noShows.length} Faltas</p>
+                      <p className="text-[11px] font-bold uppercase tracking-widest text-on-surface-variant truncate">Faltas</p>
+                      <p className={`text-lg font-headline ${noShows.length > 0 ? 'text-error' : 'text-on-surface'}`}>{noShows.length}</p>
                     </div>
                   </div>
 

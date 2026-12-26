@@ -13,7 +13,7 @@ import { MENSAGEM_USUARIO_INVALIDO, USUARIO_REGEX } from '@shared/validadores';
 
 interface SupervisorEquipeTabProps {
   employees: Employee[];
-  onAddEmployee: (employee: Omit<Employee, 'id' | 'rating' | 'completedServices'> & { password: string }) => Promise<boolean | string | void> | void;
+  onAddEmployee: (employee: Omit<Employee, 'id'> & { password: string }) => Promise<boolean | string | void> | void;
   onDeleteEmployee: (id: string, reallocateToId?: string) => Promise<unknown> | void;
   onEditEmployee: (id: string, employee: EmployeeUpdate) => Promise<boolean | string | void> | void;
   onSaveScaleOverride?: (payload: { colaboradorId: string; data: string; tipo: 'trabalho' | 'folga' | 'fds'; turno?: string; descricao?: string }) => Promise<boolean | string | void> | void;
@@ -309,6 +309,7 @@ export function SupervisorEquipeTab({ employees, onAddEmployee, onDeleteEmployee
                   type="text"
                   value={searchTerm}
                   onChange={e => { setSearchTerm(e.target.value); setEmployeeCurrentPage(1); }}
+                  aria-label="Buscar profissional"
                   placeholder="Buscar profissional..."
                   className="w-full pl-10 pr-4 py-2 bg-surface-container-low border border-outline-variant/30 text-sm rounded-xl focus:ring-1 focus:ring-primary text-on-surface"
                 />
@@ -333,7 +334,7 @@ export function SupervisorEquipeTab({ employees, onAddEmployee, onDeleteEmployee
                     <div className="flex items-center gap-2 min-w-0">
                       <h4 className="text-sm font-bold text-on-surface truncate">{emp.name}</h4>
                       {/* Função de acesso visível: dá para saber quem é supervisor ou recepção sem abrir o cadastro */}
-                      <span className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold uppercase tracking-widest ${emp.role === 'admin' || emp.role === 'supervisor' ? 'bg-primary/15 text-primary' : emp.role === 'receptionist' ? 'bg-amber-500/15 text-amber-700' : 'bg-surface-container text-on-surface-variant'}`}>
+                      <span className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] font-bold uppercase tracking-widest ${emp.role === 'admin' || emp.role === 'supervisor' ? 'bg-primary/15 text-primary' : emp.role === 'receptionist' ? 'bg-amber-500/15 text-amber-700' : 'bg-surface-container text-on-surface-variant'}`}>
                         {emp.role === 'admin' ? 'Supervisor' : emp.role === 'supervisor' ? 'Supervisor' : emp.role === 'receptionist' ? 'Recepção' : 'Colaborador'}
                       </span>
                     </div>
@@ -566,7 +567,7 @@ export function SupervisorEquipeTab({ employees, onAddEmployee, onDeleteEmployee
           <motion.div initial={{ opacity: 0, scale: 0.95, y: 10 }} animate={{ opacity: 1, scale: 1, y: 0 }} className="bg-surface-container-low p-6 rounded-3xl border border-outline-variant/10 shadow-2xl w-full max-w-lg" role="dialog" aria-modal="true" aria-label="Credenciais" onMouseDown={(event) => event.stopPropagation()}>
             <div className="flex items-center justify-between mb-4">
               <h3 className="text-lg font-headline text-primary">{createdCredentials.redefinida ? 'Senha Redefinida' : 'Credenciais Criadas'}</h3>
-              <button type="button" onClick={() => setCreatedCredentials(null)} className="p-2 rounded-full hover:bg-surface-container text-on-surface-variant"><span className="material-symbols-outlined">close</span></button>
+              <button type="button" aria-label="Fechar" onClick={() => setCreatedCredentials(null)} className="p-2.5 rounded-full hover:bg-surface-container text-on-surface-variant"><span className="material-symbols-outlined" aria-hidden="true">close</span></button>
             </div>
             <div className="space-y-3">
               <div className="rounded-2xl border border-outline-variant/20 bg-surface-container-lowest px-4 py-3">

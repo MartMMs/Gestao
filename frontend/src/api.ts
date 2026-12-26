@@ -204,8 +204,6 @@ interface BackendEmployee {
   specialty?: string;
   especialidade?: string;
   avatar?: string;
-  rating?: number;
-  completedServices?: number;
   diasTrabalho?: string;
   cargo?: string;
   tipoEscala?: string;
@@ -308,8 +306,6 @@ const normalizeEmployee = (employee: BackendEmployee): Employee => {
     role: role === 'admin' || role === 'supervisor' || role === 'receptionist' ? role : 'collaborator',
     specialty,
     avatar: employee.avatar || `https://api.dicebear.com/7.x/notionists/svg?seed=${encodeURIComponent(name)}`,
-    rating: Number(employee.rating) || 5,
-    completedServices: Number(employee.completedServices) || 0,
     diasTrabalho: employee.diasTrabalho || '1,2,3,4,5,6',
     cargo: employee.cargo || undefined,
     tipoEscala: (employee.tipoEscala as Employee['tipoEscala']) || undefined,
@@ -380,7 +376,7 @@ const normalizeTurnoSwapRequest = (request: BackendTurnoSwapRequest): TurnoSwapR
 // Tipos para os dados de mutação
 type NewAppointmentPayload = Omit<Appointment, 'id' | 'status'>;
 type EditAppointmentPayload = Partial<Appointment> & { id: string };
-type NewEmployeePayload = Omit<Employee, 'id' | 'rating' | 'completedServices' | 'bloqueios' | 'avatar'> & { avatar?: string; password: string };
+type NewEmployeePayload = Omit<Employee, 'id' | 'bloqueios' | 'avatar'> & { avatar?: string; password: string };
 type EditEmployeePayload = EmployeeUpdate & { id: string };
 type NewServicePayload = Omit<Service, 'id'>;
 type NewBloqueioPayload = Omit<Bloqueio, 'id'> & { datas?: string[] };

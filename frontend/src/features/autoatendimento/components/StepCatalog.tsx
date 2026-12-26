@@ -109,6 +109,7 @@ export function StepCatalog({
             type="text"
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
+            aria-label="Buscar produto ou serviço"
             placeholder="Buscar produto ou serviço..."
             className="w-full pl-10 pr-4 py-2.5 min-h-11 bg-surface-container-low border border-outline-variant/30 text-xs sm:text-sm rounded-xl focus:ring-1 focus:ring-primary text-on-surface"
           />

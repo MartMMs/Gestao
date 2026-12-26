@@ -81,8 +81,6 @@ export interface Employee {
   habilidades?: string[];
   habilidadeIds?: string[];
   avatar: string;
-  rating: number;
-  completedServices: number;
   diasTrabalho?: string;
   bloqueios?: Bloqueio[];
   // Senha provisória (criada ou redefinida por outra pessoa): o portal só abre depois da troca

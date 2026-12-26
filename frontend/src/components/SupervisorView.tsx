@@ -11,7 +11,7 @@ import { useToast } from '../hooks/useToast';
 import { useModal } from '../hooks/useModal';
 import { motion } from 'motion/react';
 import { Appointment, Bloqueio, Client, Employee, Service, TurnoSwapRequest, TurnoSwapStatus, EmployeeUpdate } from '../types';
-import { getLocalTodayString } from '../features/appointments/utils/appointmentCore';
+import { estaSemBaixa } from '../features/appointments/utils/appointmentCore';
 import { SupervisorDashboardTab } from '../features/dashboard/components';
 import { SupervisorClientesTab } from '../features/clients/components';
 import { SupervisorEquipeTab } from '../features/team/components';
@@ -61,7 +61,7 @@ export interface SupervisorViewProps {
   clients: Client[];
   scaleOverrides?: ScaleOverridePayload[];
   onReassign: (appointmentId: string, newEmployeeId: string, version?: string) => Promise<unknown> | void;
-  onAddEmployee: (employee: Omit<Employee, 'id' | 'rating' | 'completedServices'> & { password: string }) => Promise<boolean | string | void> | void;
+  onAddEmployee: (employee: Omit<Employee, 'id'> & { password: string }) => Promise<boolean | string | void> | void;
   onDeleteEmployee: (id: string, reallocateToId?: string) => Promise<unknown> | void;
   onEditEmployee: (id: string, employee: EmployeeUpdate) => Promise<boolean | string | void> | void;
   onAddService: (service: ServicePayload) => Promise<boolean | string | void>;
@@ -188,23 +188,21 @@ export function SupervisorView({ employees, todasAsContas, appointments, service
     return true;
   }).sort((a, b) => new Date(`${b.date}T${b.time}`).getTime() - new Date(`${a.date}T${a.time}`).getTime()) : [];
 
-  const todayStr = getLocalTodayString();
-
-
-  const { viewingEmployeeRevenue, viewingEmployeeNoShows, viewingEmployeeSemBaixa } = useMemo(() => {
-    if (!viewingEmployee) return { viewingEmployeeRevenue: 0, viewingEmployeeNoShows: 0, viewingEmployeeSemBaixa: 0 };
+  const { viewingEmployeeConcluidos, viewingEmployeeRevenue, viewingEmployeeNoShows, viewingEmployeeSemBaixa } = useMemo(() => {
+    if (!viewingEmployee) return { viewingEmployeeConcluidos: 0, viewingEmployeeRevenue: 0, viewingEmployeeNoShows: 0, viewingEmployeeSemBaixa: 0 };
     let revenue = 0;
     let noShows = 0;
     let semBaixa = 0;
+    let concluidos = 0;
+    const agora = new Date();
     for (const app of appointments) {
       if (app.assignedEmployeeId !== viewingEmployee.id) continue;
-      // Falta gravada e "sem baixa" ficam separados, como no relatório. Aqui "sem baixa" é pelo dia (dias passados),
-      // como na grade do dia; o relatório também conta os de hoje que já terminaram
-      if (app.status === 'completed') revenue += valorDoAtendimento(app, services);
+      // Falta gravada e "sem baixa" ficam separados, como no relatório
+      if (app.status === 'completed') { concluidos += 1; revenue += valorDoAtendimento(app, services); }
       else if (app.status === 'no_show') noShows += 1;
-      else if (app.status === 'scheduled' && app.date < todayStr) semBaixa += 1;
+      else if (estaSemBaixa(app, services, agora)) semBaixa += 1;
     }
-    return { viewingEmployeeRevenue: revenue, viewingEmployeeNoShows: noShows, viewingEmployeeSemBaixa: semBaixa };
+    return { viewingEmployeeConcluidos: concluidos, viewingEmployeeRevenue: revenue, viewingEmployeeNoShows: noShows, viewingEmployeeSemBaixa: semBaixa };
   }, [viewingEmployee, appointments, services]);
 
   useModal(!!viewingEmployee, () => setViewingEmployee(null));
@@ -238,24 +236,24 @@ export function SupervisorView({ employees, todasAsContas, appointments, service
               )}
         </div>
 
-        <div key={activeModule} className="flex bg-surface-container-low p-1 rounded-full border border-outline-variant/20 overflow-x-auto max-w-full w-full md:w-auto snap-x snap-proximity scroll-px-1 [&>button]:snap-start [&>button]:shrink-0 [&>button]:min-h-[40px] max-md:[mask-image:linear-gradient(to_right,black_88%,transparent)]">
+        <div key={activeModule} className="flex bg-surface-container-low p-1 rounded-full border border-outline-variant/20 overflow-x-auto max-w-full w-full md:w-auto snap-x snap-proximity scroll-px-1 [&>button]:snap-start [&>button]:shrink-0 [&>button]:min-h-[40px] max-md:pr-[12%] max-md:[mask-image:linear-gradient(to_right,black_88%,transparent)]">
               {activeModule === 'operacional' ? (
                 <>
-                  <button onClick={() => setActiveTab('dashboard')} className={`px-6 py-2 rounded-full text-xs font-bold tracking-wide uppercase whitespace-nowrap transition-all ${activeTab === 'dashboard' ? 'bg-primary text-on-primary shadow-md' : 'text-on-surface-variant hover:text-primary'}`}>Dashboard</button>
-                  <button onClick={() => setActiveTab('escala')} className={`px-6 py-2 rounded-full text-xs font-bold tracking-wide uppercase whitespace-nowrap transition-all ${activeTab === 'escala' ? 'bg-primary text-on-primary shadow-md' : 'text-on-surface-variant hover:text-primary'}`}>Agenda</button>
-                  {modoSolo && <button onClick={() => setActiveTab('meuhorario')} className={`px-6 py-2 rounded-full text-xs font-bold tracking-wide uppercase whitespace-nowrap transition-all ${activeTab === 'meuhorario' ? 'bg-primary text-on-primary shadow-md' : 'text-on-surface-variant hover:text-primary'}`}>Meu Horário</button>}
-                  <button onClick={() => setActiveTab('servicos')} className={`px-6 py-2 rounded-full text-xs font-bold tracking-wide uppercase whitespace-nowrap transition-all ${activeTab === 'servicos' ? 'bg-primary text-on-primary shadow-md' : 'text-on-surface-variant hover:text-primary'}`}>Serviços</button>
-                  <button onClick={() => setActiveTab('clientes')} className={`px-6 py-2 rounded-full text-xs font-bold tracking-wide uppercase whitespace-nowrap transition-all ${activeTab === 'clientes' ? 'bg-primary text-on-primary shadow-md' : 'text-on-surface-variant hover:text-primary'}`}>Clientes</button>
-                  <button onClick={() => setActiveTab('relatorios')} className={`px-6 py-2 rounded-full text-xs font-bold tracking-wide uppercase whitespace-nowrap transition-all ${activeTab === 'relatorios' ? 'bg-primary text-on-primary shadow-md' : 'text-on-surface-variant hover:text-primary'}`}>Relatórios</button>
-                  {modulos.autoatendimento && <button onClick={() => setActiveTab('autoatendimento')} className={`px-6 py-2 rounded-full text-xs font-bold tracking-wide uppercase whitespace-nowrap transition-all ${activeTab === 'autoatendimento' ? 'bg-primary text-on-primary shadow-md' : 'text-on-surface-variant hover:text-primary'}`}>Totem & Autoatendimento</button>}
+                  <button onClick={() => setActiveTab('dashboard')} aria-current={activeTab === 'dashboard' ? 'page' : undefined} className={`px-6 py-2 rounded-full text-xs font-bold tracking-wide uppercase whitespace-nowrap transition-all ${activeTab === 'dashboard' ? 'bg-primary text-on-primary shadow-md' : 'text-on-surface-variant hover:text-primary'}`}>Dashboard</button>
+                  <button onClick={() => setActiveTab('escala')} aria-current={activeTab === 'escala' ? 'page' : undefined} className={`px-6 py-2 rounded-full text-xs font-bold tracking-wide uppercase whitespace-nowrap transition-all ${activeTab === 'escala' ? 'bg-primary text-on-primary shadow-md' : 'text-on-surface-variant hover:text-primary'}`}>Agenda</button>
+                  {modoSolo && <button onClick={() => setActiveTab('meuhorario')} aria-current={activeTab === 'meuhorario' ? 'page' : undefined} className={`px-6 py-2 rounded-full text-xs font-bold tracking-wide uppercase whitespace-nowrap transition-all ${activeTab === 'meuhorario' ? 'bg-primary text-on-primary shadow-md' : 'text-on-surface-variant hover:text-primary'}`}>Meu Horário</button>}
+                  <button onClick={() => setActiveTab('servicos')} aria-current={activeTab === 'servicos' ? 'page' : undefined} className={`px-6 py-2 rounded-full text-xs font-bold tracking-wide uppercase whitespace-nowrap transition-all ${activeTab === 'servicos' ? 'bg-primary text-on-primary shadow-md' : 'text-on-surface-variant hover:text-primary'}`}>Serviços</button>
+                  <button onClick={() => setActiveTab('clientes')} aria-current={activeTab === 'clientes' ? 'page' : undefined} className={`px-6 py-2 rounded-full text-xs font-bold tracking-wide uppercase whitespace-nowrap transition-all ${activeTab === 'clientes' ? 'bg-primary text-on-primary shadow-md' : 'text-on-surface-variant hover:text-primary'}`}>Clientes</button>
+                  <button onClick={() => setActiveTab('relatorios')} aria-current={activeTab === 'relatorios' ? 'page' : undefined} className={`px-6 py-2 rounded-full text-xs font-bold tracking-wide uppercase whitespace-nowrap transition-all ${activeTab === 'relatorios' ? 'bg-primary text-on-primary shadow-md' : 'text-on-surface-variant hover:text-primary'}`}>Relatórios</button>
+                  {modulos.autoatendimento && <button onClick={() => setActiveTab('autoatendimento')} aria-current={activeTab === 'autoatendimento' ? 'page' : undefined} className={`px-6 py-2 rounded-full text-xs font-bold tracking-wide uppercase whitespace-nowrap transition-all ${activeTab === 'autoatendimento' ? 'bg-primary text-on-primary shadow-md' : 'text-on-surface-variant hover:text-primary'}`}>Totem & Autoatendimento</button>}
                   {/* Sem RH no plano a aba Equipe sai do módulo RH: o cadastro da equipe continua no operacional */}
-                  {semRh && !modoSolo && <button onClick={() => setActiveTab('equipe')} className={`px-6 py-2 rounded-full text-xs font-bold tracking-wide uppercase whitespace-nowrap transition-all ${activeTab === 'equipe' ? 'bg-primary text-on-primary shadow-md' : 'text-on-surface-variant hover:text-primary'}`}>Equipe</button>}
-                  <button onClick={() => setActiveTab('empresa')} className={`px-6 py-2 rounded-full text-xs font-bold tracking-wide uppercase whitespace-nowrap transition-all ${activeTab === 'empresa' ? 'bg-primary text-on-primary shadow-md' : 'text-on-surface-variant hover:text-primary'}`}>Configurações</button>
+                  {semRh && !modoSolo && <button onClick={() => setActiveTab('equipe')} aria-current={activeTab === 'equipe' ? 'page' : undefined} className={`px-6 py-2 rounded-full text-xs font-bold tracking-wide uppercase whitespace-nowrap transition-all ${activeTab === 'equipe' ? 'bg-primary text-on-primary shadow-md' : 'text-on-surface-variant hover:text-primary'}`}>Equipe</button>}
+                  <button onClick={() => setActiveTab('empresa')} aria-current={activeTab === 'empresa' ? 'page' : undefined} className={`px-6 py-2 rounded-full text-xs font-bold tracking-wide uppercase whitespace-nowrap transition-all ${activeTab === 'empresa' ? 'bg-primary text-on-primary shadow-md' : 'text-on-surface-variant hover:text-primary'}`}>Configurações</button>
                 </>
               ) : (
                 <>
-                  <button onClick={() => setActiveTab('planejamento')} className={`px-6 py-2 rounded-full text-xs font-bold tracking-wide uppercase whitespace-nowrap transition-all ${activeTab === 'planejamento' ? 'bg-primary text-on-primary shadow-md' : 'text-on-surface-variant hover:text-primary'}`}>Grade de Escalas</button>
-                  <button onClick={() => setActiveTab('equipe')} className={`px-6 py-2 rounded-full text-xs font-bold tracking-wide uppercase whitespace-nowrap transition-all ${activeTab === 'equipe' ? 'bg-primary text-on-primary shadow-md' : 'text-on-surface-variant hover:text-primary'}`}>Profissionais e Cargos</button>
+                  <button onClick={() => setActiveTab('planejamento')} aria-current={activeTab === 'planejamento' ? 'page' : undefined} className={`px-6 py-2 rounded-full text-xs font-bold tracking-wide uppercase whitespace-nowrap transition-all ${activeTab === 'planejamento' ? 'bg-primary text-on-primary shadow-md' : 'text-on-surface-variant hover:text-primary'}`}>Grade de Escalas</button>
+                  <button onClick={() => setActiveTab('equipe')} aria-current={activeTab === 'equipe' ? 'page' : undefined} className={`px-6 py-2 rounded-full text-xs font-bold tracking-wide uppercase whitespace-nowrap transition-all ${activeTab === 'equipe' ? 'bg-primary text-on-primary shadow-md' : 'text-on-surface-variant hover:text-primary'}`}>Profissionais e Cargos</button>
                 </>
               )}
         </div>
@@ -354,9 +352,10 @@ export function SupervisorView({ employees, todasAsContas, appointments, service
 
       {activeTab === 'autoatendimento' && (
         <div className="space-y-8">
-          <HorarioFuncionamentoCard />
-          {modulos.anamnese && <FormularioAnamneseCard />}
           <AutoatendimentoAdminTab />
+          {modulos.anamnese && <FormularioAnamneseCard />}
+          {/* Com equipe, o horário da casa fica só em Configurações; no modo solo aquele cartão não aparece lá */}
+          {modoSolo && <HorarioFuncionamentoCard />}
         </div>
       )}
 
@@ -379,7 +378,7 @@ export function SupervisorView({ employees, todasAsContas, appointments, service
                     <p className="text-xs text-on-surface-variant">{[viewingEmployee.specialty, viewingEmployee.usuario, viewingEmployee.email].filter(Boolean).join(' • ')}</p>
                   </div>
                 </div>
-                <button onClick={() => setViewingEmployee(null)} className="p-2 hover:bg-surface-container rounded-full text-on-surface-variant transition-colors">
+                <button type="button" onClick={() => setViewingEmployee(null)} aria-label="Fechar" className="p-2 hover:bg-surface-container rounded-full text-on-surface-variant transition-colors">
                   <span className="material-symbols-outlined">close</span>
                 </button>
               </div>
@@ -406,14 +405,10 @@ export function SupervisorView({ employees, todasAsContas, appointments, service
 
           {viewingEmployee.role !== 'admin' && viewingEmployeeTab === 'dashboard' && (
             <>
-              <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-6">
                  <div className="bg-surface-container-low p-4 rounded-2xl border border-outline-variant/10">
                    <p className="text-[11px] font-bold text-on-surface-variant uppercase tracking-widest">Serviços Concluídos</p>
-                   <p className="text-2xl font-headline text-primary">{viewingEmployee.completedServices}</p>
-                 </div>
-                 <div className="bg-surface-container-low p-4 rounded-2xl border border-outline-variant/10">
-                   <p className="text-[11px] font-bold text-on-surface-variant uppercase tracking-widest">Média de Avaliação</p>
-                   <p className="text-sm text-on-surface-variant mt-2">Sem avaliações</p>
+                   <p className="text-2xl font-headline text-primary">{viewingEmployeeConcluidos}</p>
                  </div>
                  <div className="bg-surface-container-low p-4 rounded-2xl border border-outline-variant/10">
                    <p className="text-[11px] font-bold text-on-surface-variant uppercase tracking-widest">Faturamento</p>
@@ -427,7 +422,7 @@ export function SupervisorView({ employees, todasAsContas, appointments, service
                      {viewingEmployeeNoShows} <span className="material-symbols-outlined text-xl mb-0.5">event_busy</span>
                    </div>
                    {viewingEmployeeSemBaixa > 0 && (
-                     <p className="text-[11px] text-on-surface-variant mt-1">+ {viewingEmployeeSemBaixa} sem baixa (dia passado, ninguém concluiu nem marcou falta)</p>
+                     <p className="text-[11px] text-on-surface-variant mt-1">+ {viewingEmployeeSemBaixa} sem baixa (já terminou, ninguém concluiu nem marcou falta)</p>
                    )}
                  </div>
               </div>
@@ -466,8 +461,8 @@ export function SupervisorView({ employees, todasAsContas, appointments, service
                             {app.specialNeeds && app.specialNeeds.length > 0 && (
                               <div className="flex flex-wrap gap-1 mt-1 cursor-help" title={app.observation ? `Observações: ${app.observation}` : 'Nenhuma observação detalhada.'}>
                                 {app.specialNeeds.map((need: string) => (
-                                  <span key={need} className="bg-error/10 text-error text-[10px] px-1.5 py-0.5 rounded uppercase font-bold tracking-widest flex items-center gap-0.5 w-fit">
-                                    <span className="material-symbols-outlined text-[10px]">medical_services</span>
+                                  <span key={need} className="bg-error/10 text-error text-[11px] px-1.5 py-0.5 rounded uppercase font-bold tracking-widest flex items-center gap-0.5 w-fit">
+                                    <span className="material-symbols-outlined text-[11px]">medical_services</span>
                                     {need}
                                   </span>
                                 ))}
@@ -476,7 +471,7 @@ export function SupervisorView({ employees, todasAsContas, appointments, service
                           </td>
                           <td className="py-3 px-4 text-xs text-on-surface-variant max-w-37.5 truncate" title={app.services.join(', ')}>{app.services.join(', ')}</td>
                           <td className="py-3 px-4 text-xs">
-                            <span className={`px-2 py-1 rounded-full font-bold uppercase tracking-wider text-[10px] ${app.status === 'completed' ? 'bg-primary/10 text-primary' : 'bg-secondary-container text-on-secondary-container'}`}>
+                            <span className={`px-2 py-1 rounded-full font-bold uppercase tracking-wider text-[11px] ${app.status === 'completed' ? 'bg-primary/10 text-primary' : 'bg-secondary-container text-on-secondary-container'}`}>
                               {app.status === 'completed' ? 'Concluído' : 'Agendado'}
                             </span>
                           </td>

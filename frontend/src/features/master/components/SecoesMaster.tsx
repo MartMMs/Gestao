@@ -108,7 +108,7 @@ export function SaudeSistema() {
   );
   return (
     <section aria-label="Saúde do sistema" className="text-xs space-y-1.5 px-2.5">
-      <p className="text-[10px] font-semibold tracking-[0.12em] uppercase text-[var(--k-suave)]">Sistema</p>
+      <p className="text-[11px] font-semibold tracking-[0.12em] uppercase text-[var(--k-suave)]">Sistema</p>
       {falhou || !s ? <p className="text-[var(--k-suave)]">{falhou ? 'Sem resposta da API' : 'Verificando...'}</p> : (
         <ul className="space-y-1 text-[var(--k-texto)]">
           {linha('Banco', s.banco === 'ok' ? '#22C55E' : '#EF4444', s.banco === 'ok' ? `${s.bancoMs} ms` : 'falha')}

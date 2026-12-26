@@ -95,7 +95,7 @@ export function HabilidadesTab({ setToastMessage, setErrorMessage }: {
                 <div className="flex-1 min-w-40">
                   <p className="font-bold text-on-surface">
                     {h.nome}
-                    {!h.ativa && <span className="ml-2 text-[10px] uppercase tracking-widest font-bold text-on-surface-variant bg-surface-container px-2 py-0.5 rounded-full">Arquivada</span>}
+                    {!h.ativa && <span className="ml-2 text-[11px] uppercase tracking-widest font-bold text-on-surface-variant bg-surface-container px-2 py-0.5 rounded-full">Arquivada</span>}
                   </p>
                   <p className="text-xs text-on-surface-variant">
                     {h.servicosAtivos ?? 0} serviço(s) ativo(s) · {h.colaboradores ?? 0} profissional(is)

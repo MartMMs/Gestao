@@ -1,3 +1,4 @@
+import { formatarDataBR } from '@shared/datasBR';
 import { useFuncionamento } from '../../../config/funcionamento';
 import React, { useMemo, useState } from 'react';
 import { shiftDateString } from '../utils/appointmentCore';
@@ -162,14 +163,14 @@ export function BlockModal({ receptionDate, initialTime, initialEmpId, employees
         </div>
         <form onSubmit={handleBlockSubmit} className="space-y-4">
           <div>
-            <label className="block text-[11px] font-bold text-on-surface-variant tracking-[0.15em] uppercase mb-2">
+            <label htmlFor="bloqueio-1" className="block text-[11px] font-bold text-on-surface-variant tracking-[0.15em] uppercase mb-2">
               {blockPreset === 'custom' || blockPreset === 'folga' ? 'Data do Bloqueio' : 'Data de Início'}
             </label>
-            <input required type="date" value={blockDate} onChange={e => setBlockDate(e.target.value)} className="w-full bg-surface-container-low border border-outline-variant/20 rounded-xl p-3 text-sm text-on-surface font-bold focus:ring-1 focus:ring-primary" />
+            <input id="bloqueio-1" required type="date" value={blockDate} onChange={e => setBlockDate(e.target.value)} className="w-full bg-surface-container-low border border-outline-variant/20 rounded-xl p-3 text-sm text-on-surface font-bold focus:ring-1 focus:ring-primary" />
           </div>
           <div>
-            <label className="block text-[11px] font-bold text-on-surface-variant tracking-[0.15em] uppercase mb-2">Tipo de Bloqueio</label>
-            <select
+            <label htmlFor="bloqueio-2" className="block text-[11px] font-bold text-on-surface-variant tracking-[0.15em] uppercase mb-2">Tipo de Bloqueio</label>
+            <select id="bloqueio-2"
               value={blockPreset}
               onChange={(e) => {
                 const nextPreset = e.target.value as typeof blockPreset;
@@ -190,17 +191,17 @@ export function BlockModal({ receptionDate, initialTime, initialEmpId, employees
               <p className="text-xs font-bold text-primary">
                 {blockPreset === 'ferias15' ? (
                   <>
-                    📅 <span className="font-bold">{blockDate}</span> até{' '}
+                    <span className="font-bold">{formatarDataBR(blockDate)}</span> até{' '}
                     <span className="font-bold">
-                      {shiftDateString(blockDate, 14)}
+                      {formatarDataBR(shiftDateString(blockDate, 14))}
                     </span>{' '}
                     (15 dias)
                   </>
                 ) : (
                   <>
-                    📅 <span className="font-bold">{blockDate}</span> até{' '}
+                    <span className="font-bold">{formatarDataBR(blockDate)}</span> até{' '}
                     <span className="font-bold">
-                      {shiftDateString(blockDate, 29)}
+                      {formatarDataBR(shiftDateString(blockDate, 29))}
                     </span>{' '}
                     (30 dias)
                   </>
@@ -208,9 +209,9 @@ export function BlockModal({ receptionDate, initialTime, initialEmpId, employees
               </p>
             </div>
           )}
-          <div className="grid grid-cols-2 gap-4"><div><label className="block text-[11px] font-bold text-on-surface-variant tracking-[0.15em] uppercase mb-2">Início</label><input required type="time" min={funcionamento.abertura} max={funcionamento.fechamento} value={effectiveStart} onChange={e => setBookTime(e.target.value)} disabled={isFolga || blockPreset !== 'custom'} className={`w-full bg-surface-container-low border border-outline-variant/20 rounded-xl p-3 focus:ring-1 focus:ring-primary text-sm ${(isFolga || blockPreset !== 'custom') ? 'opacity-50 cursor-not-allowed' : ''}`} /></div><div><label className="block text-[11px] font-bold text-on-surface-variant tracking-[0.15em] uppercase mb-2">Fim</label><input required type="time" min={bookTime || funcionamento.abertura} max={funcionamento.fechamento} value={effectiveEnd} onChange={e => setBlockEndTime(e.target.value)} disabled={isFolga || blockPreset !== 'custom'} className={`w-full bg-surface-container-low border border-outline-variant/20 rounded-xl p-3 focus:ring-1 focus:ring-primary text-sm ${(isFolga || blockPreset !== 'custom') ? 'opacity-50 cursor-not-allowed' : ''}`} /></div></div>
-          <div><label className="block text-[11px] font-bold text-on-surface-variant tracking-[0.15em] uppercase mb-2">Profissional</label><select required value={bookEmp} onChange={e => setBookEmp(e.target.value)} className="w-full bg-surface-container-low border border-outline-variant/20 rounded-xl p-3 text-sm">{employees.map(e => <option key={e.id} value={e.id}>{e.name}</option>)}</select></div>
-          <div><label className="block text-[11px] font-bold text-on-surface-variant tracking-[0.15em] uppercase mb-2">Motivo</label><input required type="text" value={effectiveReason} onChange={e => setBlockReason(e.target.value)} disabled={isFolga || blockPreset !== 'custom'} className={`w-full bg-surface-container-low border border-outline-variant/20 rounded-xl p-3 focus:ring-1 focus:ring-primary text-sm ${(isFolga || blockPreset !== 'custom') ? 'opacity-50 cursor-not-allowed' : ''}`} placeholder="Ex: Pausa, Almoço..." /></div>
+          <div className="grid grid-cols-2 gap-4"><div><label htmlFor="bloqueio-3" className="block text-[11px] font-bold text-on-surface-variant tracking-[0.15em] uppercase mb-2">Início</label><input id="bloqueio-3" required type="time" min={funcionamento.abertura} max={funcionamento.fechamento} value={effectiveStart} onChange={e => setBookTime(e.target.value)} disabled={isFolga || blockPreset !== 'custom'} className={`w-full bg-surface-container-low border border-outline-variant/20 rounded-xl p-3 focus:ring-1 focus:ring-primary text-sm ${(isFolga || blockPreset !== 'custom') ? 'opacity-50 cursor-not-allowed' : ''}`} /></div><div><label htmlFor="bloqueio-4" className="block text-[11px] font-bold text-on-surface-variant tracking-[0.15em] uppercase mb-2">Fim</label><input id="bloqueio-4" required type="time" min={bookTime || funcionamento.abertura} max={funcionamento.fechamento} value={effectiveEnd} onChange={e => setBlockEndTime(e.target.value)} disabled={isFolga || blockPreset !== 'custom'} className={`w-full bg-surface-container-low border border-outline-variant/20 rounded-xl p-3 focus:ring-1 focus:ring-primary text-sm ${(isFolga || blockPreset !== 'custom') ? 'opacity-50 cursor-not-allowed' : ''}`} /></div></div>
+          <div><label htmlFor="bloqueio-5" className="block text-[11px] font-bold text-on-surface-variant tracking-[0.15em] uppercase mb-2">Profissional</label><select id="bloqueio-5" required value={bookEmp} onChange={e => setBookEmp(e.target.value)} className="w-full bg-surface-container-low border border-outline-variant/20 rounded-xl p-3 text-sm">{employees.map(e => <option key={e.id} value={e.id}>{e.name}</option>)}</select></div>
+          <div><label htmlFor="bloqueio-6" className="block text-[11px] font-bold text-on-surface-variant tracking-[0.15em] uppercase mb-2">Motivo</label><input id="bloqueio-6" required type="text" value={effectiveReason} onChange={e => setBlockReason(e.target.value)} disabled={isFolga || blockPreset !== 'custom'} className={`w-full bg-surface-container-low border border-outline-variant/20 rounded-xl p-3 focus:ring-1 focus:ring-primary text-sm ${(isFolga || blockPreset !== 'custom') ? 'opacity-50 cursor-not-allowed' : ''}`} placeholder="Ex: Pausa, Almoço..." /></div>
 
           {isFolga && pendingAppointments.length > 0 && (
             <div className="rounded-xl border border-error/30 bg-error/10 p-3 space-y-2">

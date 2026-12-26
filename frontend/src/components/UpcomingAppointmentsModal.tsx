@@ -116,7 +116,7 @@ export function UpcomingAppointmentsModal({ open, appointments, employees, servi
                 : 'Veja quem atende hoje, nos próximos dias e de outros profissionais.'}
             </p>
           </div>
-          <button onClick={onClose} className="rounded-full p-2 text-on-surface-variant hover:bg-surface-container-high">
+          <button type="button" onClick={onClose} aria-label="Fechar" className="rounded-full p-2 text-on-surface-variant hover:bg-surface-container-high">
             <span className="material-symbols-outlined">close</span>
           </button>
         </div>
@@ -131,8 +131,8 @@ export function UpcomingAppointmentsModal({ open, appointments, employees, servi
             <p className="text-2xl font-headline text-primary">{summary.future}</p>
           </div>
           <div className={somentePropriaAgenda ? 'sm:col-span-2' : ''}>
-            <label className="mb-2 block text-[11px] font-bold uppercase tracking-[0.15em] text-on-surface-variant">Buscar</label>
-            <input
+            <label htmlFor="proximos-1" className="mb-2 block text-[11px] font-bold uppercase tracking-[0.15em] text-on-surface-variant">Buscar</label>
+            <input id="proximos-1"
               type="text"
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
@@ -142,8 +142,8 @@ export function UpcomingAppointmentsModal({ open, appointments, employees, servi
           </div>
           {!somentePropriaAgenda && (
             <div>
-              <label className="mb-2 block text-[11px] font-bold uppercase tracking-[0.15em] text-on-surface-variant">Profissional</label>
-              <select
+              <label htmlFor="proximos-2" className="mb-2 block text-[11px] font-bold uppercase tracking-[0.15em] text-on-surface-variant">Profissional</label>
+              <select id="proximos-2"
                 value={employeeFilter}
                 onChange={(e) => setEmployeeFilter(e.target.value)}
                 className="w-full rounded-xl border border-outline-variant/20 bg-surface-container-lowest px-3 py-2 text-sm text-on-surface outline-none focus:ring-1 focus:ring-primary"

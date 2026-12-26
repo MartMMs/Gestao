@@ -217,6 +217,8 @@ input:-webkit-autofill, input:-webkit-autofill:hover, input:-webkit-autofill:foc
 /* Escuro: texto/ícone na cor de destaque usa um tom claro do vermelho Kore (o #CD1C18 dá 3,6:1 no fundo, abaixo do AA);
    fundos de botão continuam #CD1C18 com texto branco (5,6:1) */
 .dark .text-primary { color: #F47A76; }
+/* Erro como texto no escuro: o tom do claro (#a83836) fica em 2,9:1 sobre fundo quase preto */
+.dark .text-error { color: #F47A76; }
 /* Títulos em tom neutro (claro #1C1917, escuro #F5F5F4): o vermelho fica para ações e marcações ativas */
 :is(h1, h2, h3).text-primary, .dark :is(h1, h2, h3).text-primary { color: var(--color-on-surface); font-weight: 600; }
 

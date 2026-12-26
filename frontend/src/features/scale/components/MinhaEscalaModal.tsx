@@ -72,7 +72,7 @@ export function MinhaEscalaModal({ onClose }: { onClose: () => void }) {
           <button type="button" onClick={() => setMes(mesVizinho(mes, -1))} aria-label="Mês anterior" className="p-2 rounded-xl hover:bg-surface-container text-on-surface-variant">
             <span className="material-symbols-outlined" aria-hidden="true">chevron_left</span>
           </button>
-          <p className="text-sm font-bold text-on-surface capitalize" aria-live="polite">{MESES[m - 1]} de {ano}</p>
+          <p className="text-sm font-bold text-on-surface" aria-live="polite">{MESES[m - 1]} de {ano}</p>
           <button type="button" onClick={() => setMes(mesVizinho(mes, 1))} aria-label="Próximo mês" className="p-2 rounded-xl hover:bg-surface-container text-on-surface-variant">
             <span className="material-symbols-outlined" aria-hidden="true">chevron_right</span>
           </button>

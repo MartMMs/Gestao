@@ -1,9 +1,7 @@
 import { formatarDataBR } from '@shared/datasBR';
 import React, { useMemo } from 'react';
-import { instanteNoFuso } from '@shared/agenda';
-import { semBaixaVencido } from '@shared/statusAgendamento';
 import type { Appointment, Employee, Service } from '../../../types';
-import { getDuration } from '../../appointments/utils/appointmentCore';
+import { estaSemBaixa } from '../../appointments/utils/appointmentCore';
 
 export type VisaoAgenda = 'dia' | 'semana' | 'mes';
 
@@ -45,8 +43,7 @@ const ESTADOS_PERIODO: Record<EstadoPeriodo, { cor: string; rotulo: string }> = 
 const estadoDoAtendimento = (app: Appointment, services: Service[], agora: Date): EstadoPeriodo => {
   if (app.status === 'completed') return 'concluido';
   if (app.status === 'no_show') return 'falta';
-  const servicos = [{ duracao: getDuration(app.services, services) }];
-  if (semBaixaVencido({ status: app.status, inicio: instanteNoFuso(app.date, app.time), servicos }, agora)) return 'sem_baixa';
+  if (estaSemBaixa(app, services, agora)) return 'sem_baixa';
   if (app.clienteAvisouAusencia) return 'ausente';
   if (app.aguardandoCheckin) return 'totem';
   return 'agendado';
@@ -118,7 +115,7 @@ export function AgendaVisaoPeriodo({ visao, dataBase, todayStr, appointments, em
         </button>
         <div className="flex items-center gap-2">
           <h4 className="text-sm font-bold uppercase tracking-widest text-primary">{titulo}</h4>
-          <button type="button" onClick={() => onMudarDataBase(todayStr)} className="text-[11px] font-bold text-primary border border-primary/30 rounded-full px-2.5 py-0.5 hover:bg-primary/10">
+          <button type="button" onClick={() => onMudarDataBase(todayStr)} className="text-[11px] font-bold text-primary border border-primary/30 rounded-full min-h-6 px-2.5 py-0.5 hover:bg-primary/10">
             Hoje
           </button>
         </div>
@@ -144,7 +141,7 @@ export function AgendaVisaoPeriodo({ visao, dataBase, todayStr, appointments, em
                 <button
                   type="button"
                   onClick={() => onAbrirDia(dia)}
-                  className="flex items-center justify-between gap-2 text-left hover:text-primary"
+                  className="flex min-h-6 items-center justify-between gap-2 text-left hover:text-primary"
                   title="Abrir este dia na grade"
                   aria-label={`${Number(dia.slice(8))}: ${lista.length === 0 ? 'sem atendimentos' : `${lista.length} ${lista.length === 1 ? 'atendimento' : 'atendimentos'}`}. Abrir na grade`}
                 >
@@ -152,7 +149,7 @@ export function AgendaVisaoPeriodo({ visao, dataBase, todayStr, appointments, em
                   {/* Dia vazio fica em silêncio na tela ('Livre' sugeriria vaga em domingo ou feriado); o leitor de tela ouve pelo aria-label */}
                   {lista.length > 0 && (
                     <span className="text-[11px] font-bold text-on-surface-variant text-right leading-tight" aria-hidden="true">
-                      {lista.length} {visao === 'semana' ? (lista.length === 1 ? 'atendimento' : 'atendimentos') : 'atend.'}
+                      {lista.length} atend.
                     </span>
                   )}
                 </button>
@@ -170,18 +167,18 @@ export function AgendaVisaoPeriodo({ visao, dataBase, todayStr, appointments, em
                       // Semana: espaço para ler cliente e profissional sem abrir o atendimento
                       <span className="min-w-0">
                         <span className="block text-[11px] font-bold tabular-nums text-on-surface-variant">{app.time} · {nomes.get(app.assignedEmployeeId) ?? ''}</span>
-                        <span className={`block text-[11px] leading-tight line-clamp-2 break-words ${app.status === 'completed' ? 'line-through text-on-surface-variant' : 'text-on-surface'}`}>{app.clientName}</span>
+                        <span className={`block text-[11px] leading-tight line-clamp-2 break-words ${app.status === 'completed' ? 'text-on-surface-variant' : 'text-on-surface'}`}>{app.clientName}</span>
                       </span>
                     ) : (
                       <>
                         <span className="text-[11px] font-bold tabular-nums text-on-surface-variant">{app.time}</span>
-                        <span className={`text-[11px] truncate ${app.status === 'completed' ? 'line-through text-on-surface-variant' : 'text-on-surface'}`}>{app.clientName}</span>
+                        <span className={`text-[11px] truncate ${app.status === 'completed' ? 'text-on-surface-variant' : 'text-on-surface'}`}>{app.clientName}</span>
                       </>
                     )}
                   </button>
                 ))}
                 {lista.length > maxPorCelula && (
-                  <button type="button" onClick={() => onAbrirDia(dia)} className="text-[11px] font-bold text-primary text-left px-1.5">
+                  <button type="button" onClick={() => onAbrirDia(dia)} className="min-h-6 text-[11px] font-bold text-primary text-left px-1.5">
                     +{lista.length - maxPorCelula} mais
                   </button>
                 )}

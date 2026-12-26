@@ -417,7 +417,7 @@ export function TimelineGantt({ employees, appointments, month, dayRange, select
                   let tooltip = 'Sem demanda crítica';
 
                   if (isBottleneck) {
-                    heatClass = 'bg-error-container text-error border-error/30';
+                    heatClass = 'bg-error text-on-error border-error/30';
                     icon = 'warning';
                     tooltip = `Gargalo Operacional! Demanda: ${demand} | Capacidade est.: ${capacity}`;
                   } else if (isWarning) {
@@ -577,7 +577,7 @@ export function TimelineGantt({ employees, appointments, month, dayRange, select
                               );
                             })()}
                             {hasAlert && (
-                              <span className={`absolute top-0.5 left-0.5 text-[11px] font-black drop-shadow-sm ${hasCltAlert ? 'text-amber-300' : 'text-orange-300'}`}>!</span>
+                              <span className={`absolute top-0.5 left-0.5 text-[11px] font-black drop-shadow-sm ${hasCltAlert ? 'text-amber-800 dark:text-amber-300' : 'text-orange-800 dark:text-orange-300'}`}>!</span>
                             )}
                             {isSuggested && (
                               <span className="absolute bottom-0.5 left-0.5 w-1.5 h-1.5 rounded-full bg-primary animate-pulse" />
@@ -622,7 +622,7 @@ export function TimelineGantt({ employees, appointments, month, dayRange, select
         </div>
         {mostrarGargalos && (
           <div className="flex items-center gap-2">
-            <span className="w-4 h-4 rounded bg-error-container border border-error/30 flex items-center justify-center text-[10px] font-black text-error animate-pulse"><span className="material-symbols-outlined text-[11px]">warning</span></span>
+            <span className="w-4 h-4 rounded bg-error border border-error/30 flex items-center justify-center text-[10px] font-black text-on-error animate-pulse"><span className="material-symbols-outlined text-[11px]">warning</span></span>
             <span className="text-[11px] text-on-surface-variant font-bold">Gargalo de Demanda</span>
           </div>
         )}

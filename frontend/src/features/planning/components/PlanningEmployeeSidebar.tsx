@@ -13,12 +13,14 @@ interface PlanningEmployeeSidebarProps {
 }
 
 // Mesma análise do calendário (analisarMes): os dois nunca discordam sobre a mesma pessoa
-const avaliar = (employee: Employee, dias: DiaEscala[], prefixoMes: string) => {
+export const avaliar = (employee: Employee, dias: DiaEscala[], prefixoMes: string) => {
   const analise = analisarMes(dias, prefixoMes, employee.tipoEscala || '6x1');
   return {
     employee,
     conforme: analise.conforme,
-    motivo: analise.conforme ? 'Escala dentro das regras da CLT' : analise.alertas.join(' '),
+    // Dia sem turno não tem horas: a regra das 44h e das 11h não tem o que conferir, então não dizemos que está conforme
+    incompleta: analise.conforme && analise.diasSemTurno > 0,
+    motivo: !analise.conforme ? analise.alertas.join(' ') : analise.diasSemTurno > 0 ? `Defina o turno de ${analise.diasSemTurno} dia(s) para conferir a CLT` : 'Escala dentro das regras da CLT',
     horasMes: analise.horasMes,
     diasSemTurno: analise.diasSemTurno,
   };
@@ -32,6 +34,7 @@ export function PlanningEmployeeSidebar({ employees, selectedEmployeeId, onSelec
     [employees, escalas, prefixoMes],
   );
   const comAlerta = resumos.filter((r) => !r.conforme).length;
+  const incompletas = resumos.filter((r) => r.incompleta).length;
   const visiveis = soAlertas ? resumos.filter((r) => !r.conforme) : resumos;
 
   return (
@@ -40,7 +43,7 @@ export function PlanningEmployeeSidebar({ employees, selectedEmployeeId, onSelec
         <div>
           <h3 className="text-sm font-semibold text-on-surface leading-tight">Colaboradores ({resumos.length})</h3>
           <p className="text-[11px] text-on-surface-variant">
-            {resumos.length - comAlerta} dentro da CLT • {comAlerta} com alerta
+            {resumos.length - comAlerta - incompletas} dentro da CLT • {comAlerta} com alerta{incompletas > 0 ? ` • ${incompletas} sem turno definido` : ''}
           </p>
         </div>
 
@@ -73,7 +76,7 @@ export function PlanningEmployeeSidebar({ employees, selectedEmployeeId, onSelec
             {soAlertas ? 'Nenhum colaborador com alerta no mês.' : 'Nenhum colaborador com esses filtros.'}
           </p>
         ) : (
-          visiveis.map(({ employee, conforme, motivo, horasMes, diasSemTurno }) => {
+          visiveis.map(({ employee, conforme, incompleta, motivo, horasMes, diasSemTurno }) => {
             const selecionado = employee.id === selectedEmployeeId;
             return (
               <button
@@ -93,7 +96,7 @@ export function PlanningEmployeeSidebar({ employees, selectedEmployeeId, onSelec
                       {iniciais(employee.name)}
                     </span>
                   )}
-                  <span aria-hidden="true" className={`absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full ring-2 ring-surface-container-lowest ${conforme ? 'bg-green-500' : 'bg-red-500'}`} />
+                  <span aria-hidden="true" className={`absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full ring-2 ring-surface-container-lowest ${incompleta ? 'bg-amber-500' : conforme ? 'bg-green-500' : 'bg-red-500'}`} />
                 </span>
 
                 <span className="flex-1 min-w-0">
@@ -110,8 +113,8 @@ export function PlanningEmployeeSidebar({ employees, selectedEmployeeId, onSelec
                     {employee.cargo || employee.specialty || 'Profissional'} • {employee.tipoEscala || '6x1'}
                   </span>
                   {/* O motivo fica visível (e lido pelo leitor de tela), não só num tooltip */}
-                  <span className={`block text-xs mt-1 ${conforme ? 'text-green-800 dark:text-green-400' : 'text-red-700 dark:text-red-400'} ${selecionado ? '' : 'line-clamp-1'}`}>
-                    {conforme ? '✓ ' : ''}{motivo}
+                  <span className={`block text-xs mt-1 ${incompleta ? 'text-amber-800 dark:text-amber-300' : conforme ? 'text-green-800 dark:text-green-400' : 'text-red-700 dark:text-red-400'} ${selecionado ? '' : 'line-clamp-1'}`}>
+                    {conforme && !incompleta ? '✓ ' : ''}{motivo}
                   </span>
                 </span>
               </button>

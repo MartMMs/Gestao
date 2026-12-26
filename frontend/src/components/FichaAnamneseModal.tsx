@@ -76,7 +76,7 @@ export function FichaAnamneseModal({ nome, observacao, restrita = false, exigirA
               {restrita ? 'Atualizar ficha' : itens.length === 0 ? 'Preencher ficha' : 'Alterar ficha'}
             </button>
           )}
-          <button type="button" onClick={onClose} className="px-4 py-2 rounded-xl bg-primary text-on-primary text-xs font-bold uppercase tracking-widest hover:bg-primary-dim transition-colors">
+          <button type="button" onClick={onClose} className="px-4 py-2 rounded-xl border border-outline-variant/40 text-on-surface text-xs font-bold uppercase tracking-widest hover:bg-surface-container transition-colors">
             Fechar
           </button>
         </div>

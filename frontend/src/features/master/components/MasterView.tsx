@@ -158,7 +158,7 @@ export function MasterView() {
       <div className="h-14 px-4 flex items-center border-b border-[var(--k-borda)]">
         <span className="inline-flex flex-col leading-none gap-1">
           <KoreLogo tamanho="sm" />
-          <span className="text-[10px] font-semibold tracking-[0.18em] text-[var(--k-suave)]">CENTRAL MASTER</span>
+          <span className="text-[11px] font-semibold tracking-[0.18em] text-[var(--k-suave)]">CENTRAL MASTER</span>
         </span>
       </div>
       <ul className="p-2 space-y-0.5 flex-1">
@@ -291,7 +291,7 @@ export function MasterView() {
                           <span className="md:block">{e.planoNome}</span>
                           <span className="ml-2 md:ml-0 inline-flex gap-1 md:mt-1" aria-label={`Módulos: ${MODULOS.filter(([c]) => e[c]).map(([, n]) => n).join(', ') || 'nenhum'}`}>
                             {MODULOS.map(([c, n, sigla]) => (
-                              <span key={c} title={n} className={`${NUM} text-[10px] px-1 rounded border ${e[c] ? 'border-[var(--k-borda)] text-[var(--k-texto)]' : 'border-transparent text-[var(--k-suave)] line-through opacity-50'}`}>{sigla}</span>
+                              <span key={c} title={n} className={`${NUM} text-[11px] px-1 rounded border ${e[c] ? 'border-[var(--k-borda)] text-[var(--k-texto)]' : 'border-transparent text-[var(--k-suave)] line-through opacity-50'}`}>{sigla}</span>
                             ))}
                           </span>
                         </td>

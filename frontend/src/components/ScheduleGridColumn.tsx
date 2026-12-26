@@ -57,12 +57,12 @@ type EstadoVisual = 'agendado' | 'totem' | 'aguardando' | 'em_atendimento' | 'se
 
 // Cor de cada estado do atendimento na grade (a legenda usa a mesma tabela)
 const ESTILO_ESTADO: Record<EstadoVisual, { card: string; side: string; text: string }> = {
-  agendado: { card: 'bg-amber-500/15 border-amber-400/45 shadow-sm', side: 'bg-amber-400', text: 'text-amber-700 dark:text-amber-300' },
+  agendado: { card: 'bg-amber-500/15 border-amber-400/45 shadow-sm', side: 'bg-amber-400', text: 'text-amber-800 dark:text-amber-300' },
   totem: { card: 'bg-violet-500/15 border-violet-400/45 shadow-sm', side: 'bg-violet-500', text: 'text-violet-700 dark:text-violet-300' },
   aguardando: { card: 'bg-sky-500/15 border-sky-400/45 shadow-sm', side: 'bg-sky-400', text: 'text-sky-700 dark:text-sky-300' },
   em_atendimento: { card: 'bg-emerald-500/15 border-emerald-400/45 shadow-sm', side: 'bg-emerald-400', text: 'text-emerald-700 dark:text-emerald-300' },
   sem_baixa: { card: 'bg-error-container/10 border-error/50 border-dashed shadow-sm', side: 'bg-error/50', text: 'text-error' },
-  finalizado: { card: 'bg-surface-container-low/80 border-outline-variant/30', side: 'bg-outline', text: 'text-on-surface-variant line-through' },
+  finalizado: { card: 'bg-surface-container-low/80 border-outline-variant/30', side: 'bg-outline', text: 'text-on-surface-variant' },
   falta: { card: 'bg-error-container/25 border-error/45 shadow-sm', side: 'bg-error', text: 'text-error' },
 };
 
@@ -221,7 +221,8 @@ export const EmployeeScheduleColumn = React.memo(({ emp, appointments: empAppoin
                   e.stopPropagation();
                   onDeleteBloqueio(bloq.id);
                 }}
-                className="absolute top-1 right-1 opacity-0 group-hover:opacity-100 p-1 text-on-surface hover:text-error bg-surface shadow-sm rounded-full z-20 transition-all"
+                title="Remover bloqueio" aria-label={`Remover o bloqueio ${bloq.motivo}`}
+                className="absolute top-1 right-1 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100 p-1 text-on-surface hover:text-error bg-surface shadow-sm rounded-full z-20 transition-all"
               >
                 <span className="material-symbols-outlined text-[14px]">delete</span>
               </button>

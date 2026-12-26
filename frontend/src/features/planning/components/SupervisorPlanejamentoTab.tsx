@@ -611,7 +611,7 @@ export function SupervisorPlanejamentoTab(props: SupervisorPlanejamentoTabProps)
                       <span className="material-symbols-outlined text-[16px]" aria-hidden="true">tune</span>
                       Filtros
                       {filtrosAtivosCount > 0 && (
-                        <span className="rounded-full bg-primary text-on-primary text-[10px] px-1.5 py-0.5 leading-none">{filtrosAtivosCount}</span>
+                        <span className="rounded-full bg-primary text-on-primary text-[11px] px-1.5 py-0.5 leading-none">{filtrosAtivosCount}</span>
                       )}
                     </button>
 
@@ -1027,8 +1027,8 @@ export function SupervisorPlanejamentoTab(props: SupervisorPlanejamentoTabProps)
                     </div>
 
                     <div>
-                      <label className="block text-[11px] font-bold uppercase tracking-[0.15em] text-on-surface-variant mb-2">Mês</label>
-                      <input
+                      <label htmlFor="escala-form-1" className="block text-[11px] font-bold uppercase tracking-[0.15em] text-on-surface-variant mb-2">Mês</label>
+                      <input id="escala-form-1"
                         type="month"
                         value={scaleGeneratorMonth}
                         onChange={(event) => setScaleGeneratorMonth(event.target.value)}
@@ -1039,8 +1039,8 @@ export function SupervisorPlanejamentoTab(props: SupervisorPlanejamentoTabProps)
 
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                     <div>
-                      <label className="block text-[11px] font-bold uppercase tracking-[0.15em] text-on-surface-variant mb-2">Tipo de Escala</label>
-                      <select
+                      <label htmlFor="escala-form-2" className="block text-[11px] font-bold uppercase tracking-[0.15em] text-on-surface-variant mb-2">Tipo de Escala</label>
+                      <select id="escala-form-2"
                         value={scaleGeneratorType || '6x1'}
                         onChange={(event) => setScaleGeneratorType(event.target.value as Employee['tipoEscala'])}
                         className="w-full h-11 px-3 rounded-xl bg-surface-container-low border border-outline-variant/20 text-sm text-on-surface"
@@ -1102,8 +1102,8 @@ export function SupervisorPlanejamentoTab(props: SupervisorPlanejamentoTabProps)
 
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                     <div>
-                      <label className="block text-[11px] font-bold uppercase tracking-[0.15em] text-on-surface-variant mb-2">Meta de Cobertura</label>
-                      <input
+                      <label htmlFor="escala-form-3" className="block text-[11px] font-bold uppercase tracking-[0.15em] text-on-surface-variant mb-2">Meta de Cobertura</label>
+                      <input id="escala-form-3"
                         type="number"
                         min={1}
                         max={20}
@@ -1176,8 +1176,8 @@ export function SupervisorPlanejamentoTab(props: SupervisorPlanejamentoTabProps)
                 </div>
 
                 <div className="mb-4">
-                  <label className="block text-[11px] font-bold uppercase tracking-[0.15em] text-on-surface-variant mb-2">Data Alvo</label>
-                  <input type="date" value={batchTargetDate} onChange={e => setBatchTargetDate(e.target.value)} className="w-full h-11 px-3 rounded-xl bg-surface-container-low border border-outline-variant/20 text-sm text-on-surface focus:outline-none focus:ring-1 focus:ring-primary" />
+                  <label htmlFor="escala-form-4" className="block text-[11px] font-bold uppercase tracking-[0.15em] text-on-surface-variant mb-2">Data Alvo</label>
+                  <input id="escala-form-4" type="date" value={batchTargetDate} onChange={e => setBatchTargetDate(e.target.value)} className="w-full h-11 px-3 rounded-xl bg-surface-container-low border border-outline-variant/20 text-sm text-on-surface focus:outline-none focus:ring-1 focus:ring-primary" />
                 </div>
 
                 <div className="flex justify-between items-center mb-2">
@@ -1199,8 +1199,8 @@ export function SupervisorPlanejamentoTab(props: SupervisorPlanejamentoTabProps)
 
                 <div className="grid grid-cols-2 gap-4 mb-4">
                   <div>
-                    <label className="block text-[11px] font-bold uppercase tracking-[0.15em] text-on-surface-variant mb-2">Ação</label>
-                    <select value={batchShiftType} onChange={e => setBatchShiftType(e.target.value as typeof batchShiftType)} className="w-full h-11 px-3 rounded-xl bg-surface-container-low border border-outline-variant/20 text-sm text-on-surface focus:outline-none focus:ring-1 focus:ring-primary cursor-pointer">
+                    <label htmlFor="escala-form-5" className="block text-[11px] font-bold uppercase tracking-[0.15em] text-on-surface-variant mb-2">Ação</label>
+                    <select id="escala-form-5" value={batchShiftType} onChange={e => setBatchShiftType(e.target.value as typeof batchShiftType)} className="w-full h-11 px-3 rounded-xl bg-surface-container-low border border-outline-variant/20 text-sm text-on-surface focus:outline-none focus:ring-1 focus:ring-primary cursor-pointer">
                       <option value="trabalho">Trabalho</option>
                       <option value="folga">Folga</option>
                     </select>
@@ -1214,8 +1214,8 @@ export function SupervisorPlanejamentoTab(props: SupervisorPlanejamentoTabProps)
                 </div>
 
                 <div className="mb-6">
-                  <label className="block text-[11px] font-bold uppercase tracking-[0.15em] text-on-surface-variant mb-2">Motivo/Descrição</label>
-                  <input type="text" value={batchShiftDescricao} onChange={e => setBatchShiftDescricao(e.target.value)} className="w-full h-11 px-3 rounded-xl bg-surface-container-low border border-outline-variant/20 text-sm text-on-surface focus:outline-none focus:ring-1 focus:ring-primary" placeholder="Ex: Ajuste coletivo, Feriado..." />
+                  <label htmlFor="escala-form-6" className="block text-[11px] font-bold uppercase tracking-[0.15em] text-on-surface-variant mb-2">Motivo/Descrição</label>
+                  <input id="escala-form-6" type="text" value={batchShiftDescricao} onChange={e => setBatchShiftDescricao(e.target.value)} className="w-full h-11 px-3 rounded-xl bg-surface-container-low border border-outline-variant/20 text-sm text-on-surface focus:outline-none focus:ring-1 focus:ring-primary" placeholder="Ex: Ajuste coletivo, Feriado..." />
                 </div>
 
                 <button

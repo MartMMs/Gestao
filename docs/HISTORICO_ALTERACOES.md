@@ -1,5 +1,43 @@
 # Histórico de alterações
 
+## 26/12/2026 — Ajustes de UI/UX (acessibilidade, toque e dashboard)
+
+- **Dashboard:** números com o mesmo tamanho e peso, rótulos alinhados e dois cartões por linha no celular.
+- **Faturamento Diário:** o valor de cada dia aparece também ao tocar ou navegar com Tab (antes, só passando o mouse).
+- **Leitores de tela:** as setas do mini calendário da escala e o "Fechar" das credenciais ganharam nome e área de toque maior.
+- **Teclado:** foco visível nos interruptores do Totem & Autoatendimento e no filtro de período.
+- **Leitura:** textos de 9 e 10 px passam a 11 px, menos nas grades densas (Gantt, agenda e calendário da escala).
+
+### Revisão de todas as telas: o que não fazia sentido
+
+- **Portal do Colaborador:**
+  - "Concluídos" mostrava sempre 0. Agora conta os atendimentos concluídos no mês.
+  - No celular os botões de concluir e cancelar não apareciam (dependiam do mouse). Agora ficam visíveis.
+  - Atendimento de dia passado sem baixa aparecia como "Falta". Agora mostra "Sem baixa"; "Falta" é só a registrada.
+  - O botão de concluir aparece só depois do horário de início, como na agenda da recepção.
+- **Avaliações:** saíram os cartões "Média da Equipe", "Sua Média" e "Média de Avaliação". O sistema não coleta avaliações, e eles nunca teriam valor.
+- **Dashboard:** atendimentos concluídos e produtividade da equipe passam a seguir o período escolhido, com os números do relatório.
+- **RH / CLT:** quem tem dias sem turno definido não aparece mais como "dentro das regras da CLT". A tela diz quantos dias faltam, e o painel de conformidade avisa que a conferência está incompleta.
+- **Horário de funcionamento:** o cartão estava em duas abas. Com equipe, fica só em Configurações; no modo solo continua em Totem & Autoatendimento.
+- **Totem & Autoatendimento:** o aviso de pagamento não cita mais variável de servidor.
+- **Clientes:** no celular o telefone vai abaixo do nome e as ações cabem na tela. "Receita LTV" virou "Total gasto".
+- **Agenda:** concluído não aparece mais riscado (parecia cancelado); a contagem da semana não vaza da coluna; remover bloqueio funciona no toque.
+- **Bloqueio de férias:** período em DD/MM/AAAA.
+- **Tema escuro:** texto de erro mais claro (o contraste era 2,9:1). Dias passados do mini calendário também ficaram legíveis.
+- **Leitores de tela:** nome nos campos de bloqueio, escala, busca e paginação que não tinham.
+
+### Correções da banca de revisão
+
+- **Concluir atendimento (profissional):** pede confirmação, como na agenda da recepção. Se o atendimento mudar enquanto a pergunta está aberta, nada é gravado.
+- **Dashboard com o relatório fora do ar:** mostra o aviso, o botão "Tentar de novo" e um traço no lugar dos números. Antes mostrava zero e R$ 0,00.
+- **Produtividade e destaque:** quem atendeu no período e teve a conta desativada continua na lista, marcado. A soma fecha com o total.
+- **"Sem baixa":** uma regra só (`estaSemBaixa`) no Portal do Colaborador, na semana/mês, na lista de pendências e nos detalhes do profissional. O atendimento de hoje que já terminou deixa de aparecer como atraso.
+- **Próximo cliente:** ignora horário que já passou.
+- **Gargalos da linha do tempo:** ícone legível nos dois temas.
+- **Celular:** o nome do cliente não fica mais embaixo dos botões do cartão.
+- **Limpeza:** saíram `rating` e `completedServices`, que não vinham do servidor.
+- **Testes novos:** `resumoDoProfissional`, `SupervisorDashboardTab`, `PlanningEmployeeSidebar` e o e2e `profissional-concluir`.
+
 ## 22/12/2026 — Preparação para os primeiros clientes
 
 - **Dependências:** `npm audit fix` atualiza `ws`, `engine.io`, `socket.io-adapter` e `semver` (risco de derrubar o servidor pelo canal de tempo real). Ficam 4 alertas no Prisma CLI (`deepmerge-ts`, `effect`), que só roda nas migrations, não com o sistema no ar; corrigir exige o Prisma 7.

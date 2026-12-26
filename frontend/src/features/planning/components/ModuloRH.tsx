@@ -70,6 +70,7 @@ export function ModuloRH({ planejamento, onSaveScaleOverride, onReplicateScaleDa
     [equipe, escalas, prefixoMes],
   );
   const conflitos = analises.filter(({ analise }) => !analise.conforme);
+  const semTurnoDefinido = analises.filter(({ analise }) => analise.diasSemTurno > 0).map(({ emp }) => emp.name);
 
   const sugerirCorrecao = (empId: string, tipoEscala?: string) => {
     if (suggestedPlanningKeys.some((chave) => chave.startsWith(`${empId}:`))) {
@@ -170,7 +171,12 @@ export function ModuloRH({ planejamento, onSaveScaleOverride, onReplicateScaleDa
               </button>
             </header>
             <div className="flex-1 overflow-y-auto p-4 space-y-3">
-              {conflitos.length === 0 && <p className="text-sm text-on-surface-variant">Nenhuma violação na escala deste mês.</p>}
+              {semTurnoDefinido.length > 0 && (
+                <p className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-sm text-amber-800 dark:text-amber-300">
+                  Conferência incompleta: há dias de trabalho sem turno definido para {semTurnoDefinido.join(', ')}. Sem o horário não dá para conferir as horas da semana nem o descanso entre jornadas.
+                </p>
+              )}
+              {conflitos.length === 0 && <p className="text-sm text-on-surface-variant">{semTurnoDefinido.length > 0 ? 'Nenhuma violação no que já dá para conferir.' : 'Nenhuma violação na escala deste mês.'}</p>}
               {conflitos.map(({ emp, analise }) => (
                 <article key={emp.id} className="rounded-xl border border-error/25 bg-error/5 p-4 space-y-2">
                   <h3 className="text-sm font-bold text-on-surface">{emp.name}{emp.role === 'supervisor' ? ' · Supervisor' : ''}</h3>

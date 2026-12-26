@@ -22,7 +22,7 @@ const CANAIS: Record<CanalCampo, string> = { ambos: 'Ambos', apenas_totem: 'Só 
 
 const campoCss = 'w-full bg-surface-container-low border border-outline-variant/30 rounded-xl px-3 min-h-11 text-sm text-on-surface focus:ring-1 focus:ring-primary outline-none';
 const rotuloCss = 'block text-[11px] font-bold text-on-surface-variant tracking-[0.1em] uppercase mb-1';
-const seloCss = 'inline-flex items-center px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider';
+const seloCss = 'inline-flex items-center px-2 py-0.5 rounded text-[11px] font-bold uppercase tracking-wider';
 const segmento = (ativo: boolean) => `min-h-11 px-3 rounded-lg text-xs font-bold ${ativo ? 'bg-primary text-on-primary' : 'text-on-surface-variant hover:text-on-surface'}`;
 
 let contador = 0;

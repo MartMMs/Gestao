@@ -657,7 +657,7 @@ export function BookingModal({ receptionDate, initialTime, initialEmpId, clients
                       <div className="flex items-center justify-between gap-2">
                         <p className="text-xs font-bold text-on-surface truncate">{c.nome}{c.codigo ? <span className="ml-1 font-mono text-on-surface-variant">#{c.codigo}</span> : null}<AvisoCliente semFicha={c.temAnamnese === false} /></p>
                         {selectedClientId === c.id && (
-                          <span className="text-[10px] font-bold uppercase tracking-widest text-primary bg-primary/10 px-2 py-0.5 rounded-full">Selecionado</span>
+                          <span className="text-[11px] font-bold uppercase tracking-widest text-primary bg-primary/10 px-2 py-0.5 rounded-full">Selecionado</span>
                         )}
                       </div>
                       <p className="text-[11px] text-on-surface-variant mt-0.5 truncate">

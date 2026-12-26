@@ -178,14 +178,14 @@ export function AutoatendimentoAdminTab() {
                 onChange={(e) => setConfig({ ...config, exigirPagamento: e.target.checked })}
                 className="sr-only peer"
               />
-              <div className="w-13 h-7 bg-surface-container-high peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[3px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-6 after:w-6 after:transition-all peer-checked:bg-primary" />
+              <div className="w-13 h-7 bg-surface-container-high peer-focus-visible:ring-2 peer-focus-visible:ring-primary/50 peer-focus-visible:ring-offset-2 rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[3px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-6 after:w-6 after:transition-all peer-checked:bg-primary" />
             </label>
             )}
           </div>
 
           <div
             className={`p-4 rounded-2xl border text-xs leading-relaxed transition-colors ${
-              config.exigirPagamento
+              config.exigirPagamento && config.pagamentoOnlineDisponivel
                 ? 'bg-primary/5 border-primary/20 text-on-surface'
                 : 'bg-emerald-500/10 border-emerald-500/25 text-emerald-800 dark:text-emerald-300'
             }`}
@@ -204,10 +204,10 @@ export function AutoatendimentoAdminTab() {
               <div className="space-y-1">
                 <p className="font-bold flex items-center gap-1.5 text-emerald-700 dark:text-emerald-300">
                   <span className="material-symbols-outlined text-[16px]">storefront</span>
-                  Modo Apenas Agendamento (Sem Pagamento Online) Ativado
+                  Só agendamento, sem cobrança online
                 </p>
                 <p>
-                  O cliente conclui a reserva diretamente sem etapa de cobrança! O pagamento será realizado presencialmente na recepção do spa no momento do check-in.
+                  O cliente conclui a reserva sem pagar nada agora. O pagamento é feito na recepção, quando ele chega.
                 </p>
               </div>
             )}
@@ -217,11 +217,11 @@ export function AutoatendimentoAdminTab() {
             <div className="p-4 rounded-2xl border text-xs leading-relaxed bg-amber-500/10 border-amber-500/30 text-amber-800 dark:text-amber-300">
               <p className="font-bold flex items-center gap-1.5">
                 <span className="material-symbols-outlined text-[16px]">link_off</span>
-                Nenhum gateway de pagamento conectado
+                Pagamento online ainda não conectado
               </p>
               <p>
-                A opção fica salva, mas enquanto o banco não estiver conectado o totem confirma a reserva e o pagamento é feito na recepção.
-                Para ativar a cobrança online, conecte o gateway e configure <code>PAYMENT_WEBHOOK_SECRET</code> no servidor.
+                A opção fica salva, mas o totem só começa a cobrar depois que o pagamento online for conectado.
+                Para conectar, fale com o suporte.
               </p>
             </div>
           )}
@@ -239,6 +239,7 @@ export function AutoatendimentoAdminTab() {
               </div>
               <input
                 type="range"
+                aria-label="Percentual do sinal de reserva"
                 min="10"
                 max="100"
                 step="5"
@@ -249,7 +250,7 @@ export function AutoatendimentoAdminTab() {
               />
               {!config.pagamentoOnlineDisponivel && (
                 <p className="text-[11px] text-on-surface-variant">
-                  Fica guardado para quando o gateway for conectado. Até lá o totem não cobra sinal e o pagamento é feito na recepção.
+                  Fica guardado para quando o pagamento online for conectado. Até lá o totem não cobra sinal e o pagamento é feito na recepção.
                 </p>
               )}
               <div className="flex justify-between text-[11px] text-on-surface-variant">
@@ -286,7 +287,7 @@ export function AutoatendimentoAdminTab() {
                 onChange={(e) => setConfig({ ...config, ativo: e.target.checked })}
                 className="sr-only peer"
               />
-              <div className="w-13 h-7 bg-surface-container-high peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[3px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-6 after:w-6 after:transition-all peer-checked:bg-primary" />
+              <div className="w-13 h-7 bg-surface-container-high peer-focus-visible:ring-2 peer-focus-visible:ring-primary/50 peer-focus-visible:ring-offset-2 rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[3px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-6 after:w-6 after:transition-all peer-checked:bg-primary" />
             </label>
           </div>
 
@@ -366,6 +367,7 @@ export function AutoatendimentoAdminTab() {
 
           <div>
             <textarea
+              aria-label="Instruções de check-in"
               rows={3}
               value={config.instrucoesCheckin || ''}
               onChange={(e) => setConfig({ ...config, instrucoesCheckin: e.target.value })}

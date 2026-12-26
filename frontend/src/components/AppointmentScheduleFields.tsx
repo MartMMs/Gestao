@@ -133,7 +133,7 @@ export function AppointmentScheduleFields({
               >
                 <div className="flex items-center justify-between gap-2">
                   <span className={`text-xs font-bold leading-tight ${isSelected ? 'text-primary' : 'text-on-surface'}`}>{service.nome}</span>
-                  <span className="text-[10px] text-on-surface-variant uppercase tracking-widest">{isSelected ? 'Selecionado' : 'Toque para incluir'}</span>
+                  <span className="text-[11px] text-on-surface-variant uppercase tracking-widest">{isSelected ? 'Selecionado' : 'Toque para incluir'}</span>
                 </div>
                 {service.descricao && <p className="text-[11px] text-on-surface-variant mt-1 line-clamp-1">{service.descricao}</p>}
               </button>

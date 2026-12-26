@@ -63,7 +63,7 @@ export function AuditorModal({ open, alerts, onClose, onResolve }: AuditorModalP
                 <div key={alerta.id} className="bg-error/5 border border-error/20 rounded-2xl p-4">
                   <div className="flex justify-between items-start mb-2">
                     <h4 className="text-sm font-bold text-on-surface">{alerta.nome}</h4>
-                    <span className="bg-error text-white text-[10px] font-bold uppercase tracking-widest px-2 py-0.5 rounded-md shadow-sm">Urgente</span>
+                    <span className="bg-error text-white text-[11px] font-bold uppercase tracking-widest px-2 py-0.5 rounded-md shadow-sm">Urgente</span>
                   </div>
                   <ul className="space-y-2 mt-3">
                     {alerta.resumo.map((msg, idx) => (

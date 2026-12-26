@@ -166,8 +166,6 @@ const parseStoredUser = (): Employee | null => {
       avatar: typeof parsed.avatar === 'string'
         ? parsed.avatar
         : `https://api.dicebear.com/7.x/notionists/svg?seed=${encodeURIComponent(typeof parsed.name === 'string' ? parsed.name : 'usuario')}`,
-      rating: typeof parsed.rating === 'number' ? parsed.rating : 5,
-      completedServices: typeof parsed.completedServices === 'number' ? parsed.completedServices : 0,
       diasTrabalho: typeof parsed.diasTrabalho === 'string' ? parsed.diasTrabalho : '1,2,3,4,5,6',
       bloqueios: Array.isArray(parsed.bloqueios) ? parsed.bloqueios : [],
       cargo: typeof parsed.cargo === 'string' ? parsed.cargo : undefined,
@@ -253,8 +251,6 @@ export const gravarSessaoDoLogin = (data: any): Employee => {
     role: data.usuario.papel === 'admin' ? 'supervisor' : (['supervisor', 'receptionist'].includes(data.usuario.papel) ? data.usuario.papel : 'collaborator'),
     specialty: data.usuario.especialidade,
     avatar: `https://api.dicebear.com/7.x/notionists/svg?seed=${data.usuario.nome || 'usuario'}`,
-    rating: 5.0,
-    completedServices: 0,
     diasTrabalho: data.usuario.diasTrabalho ?? '1,2,3,4,5,6',
     bloqueios: [],
     trocarSenha: data.usuario.trocarSenha === true,

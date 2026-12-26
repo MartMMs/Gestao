@@ -10,7 +10,7 @@ export function SeloAlertaClinico({ alertas }: { alertas?: string[] | null }) {
   if (!alertas?.length) return null;
   return (
     <span role="note" aria-label={`Alerta clínico: ${alertas.join(', ')}`} title={alertas.join(', ')}
-      className="inline-flex items-center gap-1 bg-error/10 text-error px-2 py-0.5 rounded font-bold uppercase tracking-wider text-[10px]">
+      className="inline-flex items-center gap-1 bg-error/10 text-error px-2 py-0.5 rounded font-bold uppercase tracking-wider text-[11px]">
       <span className="material-symbols-outlined text-[11px]" aria-hidden="true">warning</span>
       {alertas.join(' · ')}
     </span>

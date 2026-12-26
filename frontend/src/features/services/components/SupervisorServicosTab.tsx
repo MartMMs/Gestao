@@ -257,7 +257,7 @@ export function SupervisorServicosTab({
                 ? 'Por habilidade'
                 : srv.modoElegibilidade === 'profissional'
                   ? 'Por profissional'
-                  : 'Livre';
+                  : null; // qualquer profissional: a frase abaixo já diz
 
             return (
               <div 
@@ -278,11 +278,11 @@ export function SupervisorServicosTab({
                     <div className="flex flex-wrap justify-between items-center gap-2">
                       <div className="flex items-center gap-2 min-w-0">
                         <h4 className="font-headline text-base sm:text-lg text-on-surface truncate">{srv.nome}</h4>
-                        {isEditing && <span className="shrink-0 text-[10px] uppercase tracking-widest font-bold text-on-primary bg-primary px-2 py-0.5 rounded-full">Editando</span>}
+                        {isEditing && <span className="shrink-0 text-[11px] uppercase tracking-widest font-bold text-on-primary bg-primary px-2 py-0.5 rounded-full">Editando</span>}
                       </div>
                       <div className="flex items-center gap-1.5 shrink-0">
-                        {srv.ativo === false && <span className="shrink-0 text-[10px] uppercase tracking-widest font-bold text-on-surface-variant bg-surface-container px-2 py-0.5 rounded-full">Fora de linha</span>}
-                        {srv.categoria && <span className="shrink-0 text-[10px] uppercase tracking-widest font-bold text-primary bg-primary/10 px-2 py-0.5 rounded-full">{srv.categoria}</span>}
+                        {srv.ativo === false && <span className="shrink-0 text-[11px] uppercase tracking-widest font-bold text-on-surface-variant bg-surface-container px-2 py-0.5 rounded-full">Fora de linha</span>}
+                        {srv.categoria && <span className="shrink-0 text-[11px] uppercase tracking-widest font-bold text-primary bg-primary/10 px-2 py-0.5 rounded-full">{srv.categoria}</span>}
                       </div>
                     </div>
                     <div className="flex flex-wrap gap-1.5 mt-1.5 text-sm text-on-surface-variant">
@@ -299,10 +299,10 @@ export function SupervisorServicosTab({
                           <span className="material-symbols-outlined text-[14px]">percent</span> {srv.comissaoPercentual}%
                         </span>
                       )}
-                      <span className="inline-flex items-center gap-1 rounded-lg bg-primary/10 px-2 py-0.5 text-[11px] font-bold uppercase tracking-widest text-primary">
+                      {eligibilityModeLabel && <span className="inline-flex items-center gap-1 rounded-lg bg-primary/10 px-2 py-0.5 text-[11px] font-bold uppercase tracking-widest text-primary">
                         <span className="material-symbols-outlined text-[14px]">verified_user</span>
                         {eligibilityModeLabel}
-                      </span>
+                      </span>}
                     </div>
                     {srv.modoElegibilidade === 'habilidade' && (srv.habilidadesPermitidas?.length ?? 0) > 0 && (
                       <div className="flex flex-wrap gap-1 mt-1.5" aria-label="Habilidades exigidas">

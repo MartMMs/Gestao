@@ -381,19 +381,7 @@ export default function App() {
     };
   }, [token, queryClient]);
 
-  const staff = useMemo(() => {
-    // Otimização de Performance O(N): Agrupa serviços concluídos primeiro
-    const completedCounts = new Map<string, number>();
-    for (const app of appointments) {
-      if (app.status === 'completed') {
-        completedCounts.set(app.assignedEmployeeId, (completedCounts.get(app.assignedEmployeeId) || 0) + 1);
-      }
-    }
-    return employees.filter(e => atendeNaAgenda(e)).map(emp => ({
-      ...emp,
-      completedServices: completedCounts.get(emp.id) || 0
-    }));
-  }, [employees, appointments]);
+  const staff = useMemo(() => employees.filter((e) => atendeNaAgenda(e)), [employees]);
 
   // 2. SUBSTITUIÇÃO DAS FUNÇÕES DE CALLBACK PELAS MUTAÇÕES DO REACT QUERY
   // A lógica de 'fetch', 'try/catch', e 'setEstado' é abstraída para dentro dos hooks.

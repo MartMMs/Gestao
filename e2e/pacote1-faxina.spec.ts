@@ -67,7 +67,7 @@ test.describe('Pacote 1 — Faxina Visual, Permissões e Correções', () => {
 
       // Seleciona dataFolga no mini calendário (muda mês se dataFolga for no mês seguinte)
       if (mesFolga !== hojeSP().slice(0, 7)) {
-        await page.getByRole('button', { name: /chevron_right/i }).first().click();
+        await page.getByRole('button', { name: 'Avançar o calendário' }).click();
       }
       const diaNum = Number(dataFolga.slice(8, 10));
       await page.getByRole('button', { name: String(diaNum), exact: true }).first().click();

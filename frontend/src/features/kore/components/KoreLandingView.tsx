@@ -65,10 +65,10 @@ export function KoreLandingView() {
     <div className="kore-lp min-h-screen overflow-x-hidden bg-[var(--k-bg)] text-[var(--k-texto)] antialiased" style={{ colorScheme: 'light dark' } as CSSProperties}>
       <style>{TEMA}</style>
       <header className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-5 py-5">
-        <a href="/kore" className="inline-flex items-center gap-2 font-semibold tracking-tight">
+        <a href="/kore" aria-label="Kore, página inicial" className="inline-flex items-center gap-2 font-semibold tracking-tight">
           <KoreLogo tamanho="sm" />
         </a>
-        <a href="/" className="text-sm font-medium text-[var(--k-suave)] hover:text-[var(--k-texto)]">Entrar</a>
+        <a href="/" className="inline-flex min-h-11 items-center px-2 text-sm font-medium text-[var(--k-suave)] hover:text-[var(--k-texto)]">Entrar</a>
       </header>
 
       <main>
