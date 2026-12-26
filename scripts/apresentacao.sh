@@ -34,7 +34,7 @@ url_do_env() { [ -f .env ] && node -e 'process.stdout.write(require("dotenv").pa
 if [ "${USAR_BANCO_DO_ENV:-}" = 1 ]; then
   DATABASE_URL_DEMO="$(url_do_env)"
   [ -n "$DATABASE_URL_DEMO" ] || falha "USAR_BANCO_DO_ENV=1, mas não achei DATABASE_URL no .env."
-  DATABASE_APP_URL_DEMO="$(url_do_env DATABASE_APP_URL)"
+  DATABASE_APP_URL_DEMO="${DATABASE_APP_URL_DEMO:-$(url_do_env DATABASE_APP_URL)}"
   echo "ATENÇÃO: publicando o banco do .env (${DATABASE_URL_DEMO##*/}) na internet. Use só se ele NÃO tem dados reais de clientes."
 fi
 [ -n "${DATABASE_URL_DEMO:-}" ] || falha "defina DATABASE_URL_DEMO com um banco só de demonstração (ex.: .../gestao_demo). O banco do .env nunca é usado aqui."

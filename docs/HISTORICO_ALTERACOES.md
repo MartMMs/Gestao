@@ -26,6 +26,11 @@
 - **Tema escuro:** texto de erro mais claro (o contraste era 2,9:1). Dias passados do mini calendário também ficaram legíveis.
 - **Leitores de tela:** nome nos campos de bloqueio, escala, busca e paginação que não tinham.
 
+### Publicação e contas
+
+- **`criar-usuario`:** falhava com a role restrita (`DATABASE_APP_URL`), o caso da produção: não criava e não achava contas existentes. Agora usa a conexão de sistema.
+- **`scripts/apresentacao.sh`:** com `USAR_BANCO_DO_ENV=1`, aceita `DATABASE_APP_URL_DEMO` informada; sem ela, segue lendo `DATABASE_APP_URL` do `.env`.
+
 ### Correções da banca de revisão
 
 - **Concluir atendimento (profissional):** pede confirmação, como na agenda da recepção. Se o atendimento mudar enquanto a pergunta está aberta, nada é gravado.
