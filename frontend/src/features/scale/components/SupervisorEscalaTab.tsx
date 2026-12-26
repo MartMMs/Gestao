@@ -402,6 +402,7 @@ export function SupervisorEscalaTab({ employees, appointments, services, clients
       await onAlterarStatus(app, acao === 'concluir' ? 'completed' : acao === 'falta' ? 'no_show' : 'scheduled');
       setToastMessage(acao === 'concluir' ? 'Atendimento concluído.' : acao === 'falta' ? 'Falta registrada.' : 'Atendimento reaberto.');
       setAcaoPendente(null);
+      closeEditAppointmentModal(); // baixa dada pela janela de edição: ela não tem mais o que mostrar
     } catch (error) {
       setAcaoPendente(null);
       // Versão desatualizada inclusive: a mensagem do servidor já diz que a agenda foi atualizada
@@ -770,6 +771,7 @@ export function SupervisorEscalaTab({ employees, appointments, services, clients
           onEditAppointment={onEditAppointment}
           setErrorMessage={setErrorMessage}
           setToastMessage={setToastMessage}
+          onDarBaixa={pedirAcaoDeStatus}
         />
       )}
       <ConfirmDialog

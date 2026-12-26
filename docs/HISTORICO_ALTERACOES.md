@@ -26,6 +26,11 @@
 - **Tema escuro:** texto de erro mais claro (o contraste era 2,9:1). Dias passados do mini calendário também ficaram legíveis.
 - **Leitores de tela:** nome nos campos de bloqueio, escala, busca e paginação que não tinham.
 
+### Dar baixa pela janela do agendamento
+
+- **Atendimento que já começou:** a janela "Editar Agendamento" ganhou "Concluir" e "Marcar falta", com a data e o horário marcados. Vale também ao abrir pela lista "Sem baixa": não é preciso procurar o dia na agenda.
+- **Confirmar chegada:** o botão aparece só no dia do atendimento (o servidor já recusava nos outros). Antes do dia, a janela diz quando confirmar; depois, oferece a baixa.
+
 ### Publicação e contas
 
 - **`criar-usuario`:** falhava com a role restrita (`DATABASE_APP_URL`), o caso da produção: não criava e não achava contas existentes. Agora usa a conexão de sistema.
