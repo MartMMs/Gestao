@@ -24,7 +24,7 @@ jobs:
       - run: npm run build
 
   e2e:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04 # o Playwright 1.59 não instala o navegador no 26.04 (ubuntu-latest)
     services:
       postgres:
         image: postgres:16-alpine
