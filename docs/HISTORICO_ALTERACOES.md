@@ -1,5 +1,10 @@
 # Histórico de alterações
 
+## 27/12/2026 — Publicação e backup deste PC
+
+- **`scripts/apresentacao.sh`:** a API publicada só aceita conexão deste PC (antes respondia pela rede local, sem HTTPS). Se a API, a tela ou o túnel cair, o script encerra os outros com erro, para o systemd subir tudo de novo.
+- **Backup:** banco e imagens todo dia às 03:15 neste PC, com 14 dias guardados (ver `docs/GUIA_COMANDOS_CLOUDFLARE.md`).
+
 ## 26/12/2026 — Ajustes de UI/UX (acessibilidade, toque e dashboard)
 
 - **Dashboard:** números com o mesmo tamanho e peso, rótulos alinhados e dois cartões por linha no celular.

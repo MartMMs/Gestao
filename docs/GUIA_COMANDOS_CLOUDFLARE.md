@@ -35,6 +35,25 @@ Use apenas se o banco do `.env` **não** tiver dados reais de clientes que você
 DOMINIO=matheusmm.me USAR_BANCO_DO_ENV=1 ./scripts/apresentacao.sh
 ```
 
+### Deixar no ar em segundo plano (volta sozinho se cair)
+
+Guarde as variáveis (`DOMINIO`, `USAR_BANCO_DO_ENV`, `DATABASE_APP_URL_DEMO`, `JWT_MASTER_SECRET`) num arquivo com permissão 600, fora do repositório:
+```bash
+systemd-run --user --unit=kore-apresentacao --collect -p Restart=on-failure -p RestartSec=30 \
+  -p WorkingDirectory="$PWD" -p EnvironmentFile="$HOME/.local/share/kore-demo/env-gestao_db" -E PATH="$PATH" "$PWD/scripts/apresentacao.sh"
+```
+
+- **Ver:** `systemctl --user status kore-apresentacao`. **Parar:** `systemctl --user stop kore-apresentacao`.
+- Se a API, a tela ou o túnel cair, os três sobem de novo em até 1 minuto. Reiniciar o PC ou sair da sessão exige rodar o comando de novo; com o PC dormindo o site sai do ar.
+- A API publicada só responde neste PC (`HOST=127.0.0.1`); de fora, só pelo túnel.
+
+### Backup diário deste PC
+
+`kore-backup.timer` (em `~/.config/systemd/user/`) roda `scripts/backup-postgres.sh` às 03:15, ou assim que o PC voltar, e guarda 14 dias em `~/.local/share/kore-demo/backups/`.
+
+- **Conferir:** `systemctl --user list-timers kore-backup.timer` e `journalctl --user -u kore-backup`. **Fazer agora:** `systemctl --user start kore-backup`.
+- **Restaurar** (num banco novo e vazio): `createdb gestao_restaurado && gunzip -c <arquivo>.sql.gz | psql -v ON_ERROR_STOP=1 -d gestao_restaurado`. O arquivo não leva permissões: refaça os `GRANT` da `kore_app` (começo de `scripts/apresentacao.sh`).
+
 ### Parar o Cloudflare Tunnel
 
 No terminal onde o script está rodando, pressione **`Ctrl+C`** (ele encerra a API, o Vite e o `cloudflared` automaticamente).

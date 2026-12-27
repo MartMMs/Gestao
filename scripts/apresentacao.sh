@@ -102,10 +102,11 @@ ingress:
   - service: http_status:404
 EOF
 
-# API em modo produção, sem watch, no banco de demonstração (a variável do ambiente vence o .env)
+# API em modo produção, sem watch, no banco de demonstração (a variável do ambiente vence o .env).
+# HOST fixo: só o túnel, que roda neste PC, fala com a API; pela rede local ela não responde
 (cd backend && exec env NODE_ENV=production DATABASE_URL="$DATABASE_URL_DEMO" DATABASE_APP_URL="$DATABASE_APP_URL_DEMO" \
   JWT_MASTER_SECRET="${JWT_MASTER_SECRET:-$(openssl rand -hex 32)}" REDIS_URL="${REDIS_URL:-redis://127.0.0.1:6379}" \
-  CORS_ORIGINS="https://$PAINEL,https://$AGENDAR" TRUST_PROXY=1 node ../node_modules/tsx/dist/cli.mjs server.ts) &
+  HOST=127.0.0.1 CORS_ORIGINS="https://$PAINEL,https://$AGENDAR" TRUST_PROXY=1 node ../node_modules/tsx/dist/cli.mjs server.ts) &
 PIDS+=($!)
 (cd frontend && exec node ../node_modules/vite/bin/vite.js preview --port=4173 --strictPort --host=127.0.0.1) &
 PIDS+=($!)
@@ -121,4 +122,6 @@ curl -fs --max-time 2 http://127.0.0.1:3333/health | grep -q '"ok"' || falha "a 
 echo; echo "Painel: https://$PAINEL   Totem: https://$AGENDAR"; echo
 cloudflared tunnel --no-autoupdate --config "$CONFIG" run &
 PIDS+=($!)
-wait "${PIDS[@]}"
+# Se qualquer um dos três cair, encerra tudo com erro: é o que faz o systemd subir de novo (Restart=on-failure)
+wait -n "${PIDS[@]}" || true
+falha "a API, a tela ou o túnel parou; encerrando os outros."

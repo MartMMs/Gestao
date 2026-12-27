@@ -1,7 +1,26 @@
 # 🌿 Sistema de Gestão de Spa e Clínica
 <img width="594" height="279" alt="image" src="https://github.com/user-attachments/assets/7b2bbc47-7ee5-4b87-9c73-cd6823de96ef" />
 
-Aplicacao full-stack para gestao de agendamentos, bloqueios, equipe, clientes e servicos.
+Sistema para spa e clínica cuidar de agenda, equipe, clientes, fichas e faturamento em um só lugar. O cliente marca
+sozinho no totem, a recepção acompanha tudo em tempo real e a supervisão fecha o mês com os números prontos.
+
+## Telas
+
+Dados fictícios em todas as imagens.
+
+| | |
+| --- | --- |
+| **Agenda da recepção:** todos os profissionais lado a lado, com arrastar para remarcar, confirmar chegada e dar baixa.<br>![Agenda do dia com três profissionais lado a lado e atendimentos coloridos por situação](docs/imagens/agenda.webp) | **Totem:** o cliente escolhe serviço, dia e horário livre, sem ajuda da recepção.<br>![Totem na etapa de dia e horário, com as vagas livres da manhã, tarde e noite](docs/imagens/totem-horarios.webp) |
+| **Voucher:** código da reserva e orientações para apresentar na chegada.<br>![Voucher do totem com código da reserva, serviço, data e forma de pagamento](docs/imagens/totem-voucher.webp) | **Ficha de anamnese:** perguntas configuráveis e alerta clínico em destaque. A recepção não vê as respostas.<br>![Resumo da ficha de anamnese com alerta de alergia em destaque](docs/imagens/ficha.webp) |
+| **Escala:** confere a CLT enquanto a escala é montada e avisa quando a semana passa do limite.<br>![Calendário de escalas com aviso de semana de 48 horas, acima do limite de 44](docs/imagens/escala.webp) | **Relatório financeiro:** faturamento, comissões e faltas por profissional, com exportação para planilha.<br>![Relatório financeiro com faturamento, comissões e faltas por profissional](docs/imagens/relatorio.webp) |
+
+## Quem usa o quê
+
+- **Recepção:** agenda, clientes e chegada. Não vê fichas de saúde nem comissão.
+- **Profissional:** a própria agenda, a própria escala e as fichas de quem vai atender.
+- **Supervisão:** equipe, escala, serviços, relatórios, totem e configurações.
+- **Cliente:** só o totem, em endereço separado, sem acesso ao painel da equipe.
+- **Plataforma (`/master`):** cria e administra as empresas; os dados de cada uma ficam separados.
 
 **Versao atual: 1.1.0.** Notas completas em [docs/RELEASE_NOTES_1.1.0.md](docs/RELEASE_NOTES_1.1.0.md)
 (versao anterior: [1.1.0-beta.1](docs/RELEASE_NOTES_1.1.0-beta.1.md)).
@@ -46,12 +65,6 @@ O projeto esta separado em frontend e backend dedicados.
 - Banco: `backend/prisma/schema.prisma`
 - Regras compartilhadas (agenda, feriados, validacao de CPF/telefone, mascara de logs): `shared/`
 - Orquestracao: raiz com scripts e automacoes em `scripts/`
-
-## Estado da migracao
-
-- Split fisico concluido: frontend e backend separados.
-- Scripts da raiz atualizados para delegar para `frontend/` e `backend/`.
-- Validacao executada apos split: lint, build, testes unitarios e smoke de inicializacao do backend.
 
 ## Primeiro uso
 
@@ -209,6 +222,8 @@ DATABASE_URL=postgresql://usuario:senha@localhost:5432/gestao_demo npm --prefix 
 A cada apresentacao (Ctrl+C encerra so o que o script subiu):
 `DOMINIO=<dominio> DATABASE_URL_DEMO=postgresql://usuario:senha@localhost:5432/gestao_demo ./scripts/apresentacao.sh`.
 Com mais de um tunel em `~/.cloudflared`, informe `TUNEL=<id>`. O tunel so abre depois do `/health` da API responder.
+A API publicada so responde no proprio PC (de fora, so pelo tunel), e se um dos programas cair o script encerra todos. Para deixar em segundo plano,
+voltando sozinho apos queda, e para o backup diario do PC, veja [docs/GUIA_COMANDOS_CLOUDFLARE.md](docs/GUIA_COMANDOS_CLOUDFLARE.md).
 
 ## Pagamentos do autoatendimento
 
@@ -300,8 +315,6 @@ Atalhos locais (`Gestao-*.desktop`, tasks do VS Code) podem ser criados por cada
 
 ## Estado do projeto
 
-- Split frontend/backend concluido.
-- Refatoracao por features em andamento com entregas principais aplicadas.
 - Pendencias de consolidacao:
    - conectar provedores reais de pagamento e WhatsApp (pontos de extensao prontos e desligados por padrao; ver BLG-014/015)
 
