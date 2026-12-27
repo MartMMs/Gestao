@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { lerCsv, matrizParaClientes, tipoDaPlanilha } from './planilhaClientes';
+import { clientesParaCsv, lerCsv, matrizParaClientes, tipoDaPlanilha } from './planilhaClientes';
 
 describe('tipoDaPlanilha', () => {
   const arquivo = (name: string, type: string, size = 10) => ({ name, type, size });
@@ -53,5 +53,25 @@ describe('matrizParaClientes', () => {
   });
   it('limita a 500 linhas', () => {
     expect(() => matrizParaClientes([['Nome'], ...Array.from({ length: 501 }, () => ['Ana'])])).toThrow(/Máximo de 500/);
+  });
+});
+
+describe('clientesParaCsv', () => {
+  it('escapa aspas e neutraliza fórmula', () => {
+    const csv = clientesParaCsv([{ nome: '=HYPERLINK("x")', telefone: '11' }]);
+    expect(csv.split('\r\n')[1]).toBe('"\'=HYPERLINK(""x"")";"11";"";"";""');
+  });
+  it('neutraliza fórmula escondida atrás de espaço e formata o nascimento', () => {
+    const csv = clientesParaCsv([{ nome: '  =1+1', dataNascimento: '1990-05-17T00:00:00.000Z' }]);
+    expect(csv.split('\r\n')[1]).toBe('"\'  =1+1";"";"";"";"17/05/1990"');
+  });
+});
+
+import { campoCsv } from '@shared/csv';
+describe('campoCsv', () => {
+  it('número negativo segue número; fórmula com - ou + vira texto', () => {
+    expect(campoCsv('-5,00')).toBe('"-5,00"');
+    expect(campoCsv('-1+cmd')).toBe('"\'-1+cmd"');
+    expect(campoCsv(' =1')).toBe('"\' =1"');
   });
 });

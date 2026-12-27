@@ -57,12 +57,12 @@ type EstadoVisual = 'agendado' | 'totem' | 'aguardando' | 'em_atendimento' | 'se
 
 // Cor de cada estado do atendimento na grade (a legenda usa a mesma tabela)
 const ESTILO_ESTADO: Record<EstadoVisual, { card: string; side: string; text: string }> = {
-  agendado: { card: 'bg-amber-500/15 border-amber-400/45 shadow-sm', side: 'bg-amber-400', text: 'text-amber-700 dark:text-amber-300' },
+  agendado: { card: 'bg-amber-500/15 border-amber-400/45 shadow-sm', side: 'bg-amber-400', text: 'text-amber-800 dark:text-amber-300' },
   totem: { card: 'bg-violet-500/15 border-violet-400/45 shadow-sm', side: 'bg-violet-500', text: 'text-violet-700 dark:text-violet-300' },
   aguardando: { card: 'bg-sky-500/15 border-sky-400/45 shadow-sm', side: 'bg-sky-400', text: 'text-sky-700 dark:text-sky-300' },
   em_atendimento: { card: 'bg-emerald-500/15 border-emerald-400/45 shadow-sm', side: 'bg-emerald-400', text: 'text-emerald-700 dark:text-emerald-300' },
   sem_baixa: { card: 'bg-error-container/10 border-error/50 border-dashed shadow-sm', side: 'bg-error/50', text: 'text-error' },
-  finalizado: { card: 'bg-surface-container-low/80 border-outline-variant/30', side: 'bg-outline', text: 'text-on-surface-variant line-through' },
+  finalizado: { card: 'bg-surface-container-low/80 border-outline-variant/30', side: 'bg-outline', text: 'text-on-surface-variant' },
   falta: { card: 'bg-error-container/25 border-error/45 shadow-sm', side: 'bg-error', text: 'text-error' },
 };
 
@@ -188,21 +188,23 @@ export const EmployeeScheduleColumn = React.memo(({ emp, appointments: empAppoin
       onDrop={(event) => {
         void handleDropOnColumn(event);
       }}
-      className={`flex-1 min-w-[220px] border-r border-outline-variant/10 relative transition-colors overflow-hidden ${isUnavailable ? 'cursor-not-allowed bg-surface-variant/20 bg-[repeating-linear-gradient(-45deg,transparent,transparent_5px,rgba(0,0,0,0.03)_5px,rgba(0,0,0,0.03)_10px)] dark:bg-[repeating-linear-gradient(-45deg,transparent,transparent_5px,rgba(255,255,255,0.02)_5px,rgba(255,255,255,0.02)_10px)]' : 'cursor-pointer hover:bg-primary/5'}`}
+      className={`flex-1 min-w-[220px] border-r border-outline-variant/10 relative transition-colors overflow-hidden ${isUnavailable ? 'cursor-not-allowed bg-surface-variant/20 bg-[repeating-linear-gradient(-45deg,transparent,transparent_5px,rgba(0,0,0,0.03)_5px,rgba(0,0,0,0.03)_10px)] dark:bg-[repeating-linear-gradient(-45deg,transparent,transparent_5px,rgba(255,255,255,0.02)_5px,rgba(255,255,255,0.02)_10px)]' : 'cursor-pointer hover:bg-on-surface/[0.03]'}`}
       style={{ height: (endHour - startHour + 1) * hourHeight }}
     >
       {isUnavailable && (
-        <div className="absolute inset-0 pointer-events-none z-0 flex flex-col items-center justify-center opacity-30 grayscale">
-           <div className="sticky top-1/2 -translate-y-1/2 flex flex-col items-center justify-center text-on-surface-variant">
-             <span className="material-symbols-outlined text-4xl mb-2">event_busy</span>
-             <span className="text-xs font-bold uppercase tracking-widest bg-surface-container/80 px-3 py-1 rounded-full shadow-sm backdrop-blur-sm border border-outline-variant/20">Profissional Indisponível</span>
+        <div className="absolute inset-0 pointer-events-none z-20 flex flex-col items-center justify-center">
+           <div className="sticky top-1/2 -translate-y-1/2 flex flex-col items-center justify-center text-on-surface-variant bg-surface-container-lowest/95 px-4 py-3 rounded-2xl border border-outline-variant/25 shadow-sm">
+             <span className="material-symbols-outlined text-3xl mb-1 opacity-70">event_busy</span>
+             <span className="text-xs font-bold uppercase tracking-widest">Profissional Indisponível</span>
            </div>
         </div>
       )}
 
       {empBlockers.map((bloq) => {
-        const top = (horarioParaMinutos(bloq.horaInicio) - startHour * 60) * minuteHeight;
-        const endTop = (horarioParaMinutos(bloq.horaFim) - startHour * 60) * minuteHeight;
+        // Recortado à grade: folga (00:00–23:59) e bloqueio fora do expediente não saem da coluna
+        const alturaGrade = (endHour - startHour + 1) * hourHeight;
+        const top = Math.max(0, (horarioParaMinutos(bloq.horaInicio) - startHour * 60) * minuteHeight);
+        const endTop = Math.min(alturaGrade, (horarioParaMinutos(bloq.horaFim) - startHour * 60) * minuteHeight);
         const height = Math.max(endTop - top, 20);
 
         return (
@@ -219,7 +221,8 @@ export const EmployeeScheduleColumn = React.memo(({ emp, appointments: empAppoin
                   e.stopPropagation();
                   onDeleteBloqueio(bloq.id);
                 }}
-                className="absolute top-1 right-1 opacity-0 group-hover:opacity-100 p-1 text-on-surface hover:text-error bg-surface shadow-sm rounded-full z-20 transition-all"
+                title="Remover bloqueio" aria-label={`Remover o bloqueio ${bloq.motivo}`}
+                className="absolute top-1 right-1 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100 p-1 text-on-surface hover:text-error bg-surface shadow-sm rounded-full z-20 transition-all"
               >
                 <span className="material-symbols-outlined text-[14px]">delete</span>
               </button>
@@ -345,7 +348,13 @@ export const EmployeeScheduleColumn = React.memo(({ emp, appointments: empAppoin
                 </div>
               </div>
               <h5 className={`font-bold text-on-surface text-[11px] leading-tight mt-0.5 break-words ${height > 52 ? 'line-clamp-2' : 'truncate'}`} title={app.clientName}>{app.clientName}</h5>
-              {app.aguardandoCheckin && app.status === 'scheduled' && (
+              {app.clienteAvisouAusencia && app.status === 'scheduled' && (
+                <span className="inline-block mt-0.5 rounded-full bg-error/10 px-1.5 text-[10px] font-bold uppercase tracking-wide text-error" title="O cliente respondeu ao lembrete do WhatsApp que não poderá vir">
+                  Cliente não pode comparecer
+                </span>
+              )}
+              {/* Card alto já mostra "Totem · aguardando chegada" no rodapé; repetir aqui empurrava o nome para baixo do selo */}
+              {app.aguardandoCheckin && app.status === 'scheduled' && height <= 50 && (
                 <span className="inline-block mt-0.5 rounded-full bg-amber-500/15 px-1.5 text-[10px] font-bold uppercase tracking-wide text-amber-700" title="Reserva do totem: abra o agendamento e confirme a chegada do cliente para liberar a ficha">
                   Totem · confirmar chegada
                 </span>

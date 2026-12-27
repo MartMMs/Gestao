@@ -12,7 +12,8 @@ import './env';
 import crypto from 'node:crypto';
 import readline from 'node:readline';
 import bcrypt from 'bcryptjs';
-import { prisma } from './db';
+// Conexão de sistema: a da aplicação (RLS), sem empresa no contexto, não enxerga nem grava contas
+import { prismaSistema as prisma } from './db';
 import { INVALIDAR_SESSOES, PAPEIS_VALIDOS, validarSenha, type Papel } from './lib/usuarios';
 import { EMAIL_REGEX, MENSAGEM_USUARIO_INVALIDO, USUARIO_REGEX } from '../shared/validadores';
 

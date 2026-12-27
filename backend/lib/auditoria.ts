@@ -34,8 +34,11 @@ export const registrarAuditoria = async (req: Request, { acao, alvo, antes, depo
   const filtrar = (v: Valores) => (campos ? Object.fromEntries(campos.map((c) => [c, v[c]])) : v);
   const delta = diferencas(filtrar(antes), filtrar(depois));
   if (!delta.mudou) return;
+  const usuario = getUsuario(req);
+  // Feito pelo suporte da plataforma no painel da empresa: o registro leva o e-mail dele, não o nome do dono
+  if (usuario?.suporte) { delta.antes.suporte = null; delta.depois.suporte = usuario.suporte; }
   const data = {
-    usuarioId: getUsuario(req)?.id ?? null,
+    usuarioId: usuario?.suporte ? null : usuario?.id ?? null,
     acao,
     alvo,
     antes: delta.antes as Prisma.InputJsonValue,

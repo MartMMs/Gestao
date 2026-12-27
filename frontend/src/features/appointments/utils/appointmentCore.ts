@@ -1,10 +1,13 @@
+import { codigoReserva } from '@shared/codigoReserva';
 import { Appointment, Service } from '../../../types';
 import { normalizarTexto } from '@shared/validadores';
-import { duracaoTotal, horarioParaMinutos } from '@shared/agenda';
+import { duracaoTotal, horarioParaMinutos, instanteNoFuso } from '@shared/agenda';
+import { semBaixaVencido } from '@shared/statusAgendamento';
+import { FUSO_NEGOCIO } from '@shared/datasBR';
 
 type ServiceLike = Pick<Service, 'nome'> & Partial<Pick<Service, 'id' | 'duracao' | 'preco' | 'tempoHigienizacaoMin'>>;
 
-const BRAZIL_TIMEZONE = 'America/Sao_Paulo';
+const BRAZIL_TIMEZONE = FUSO_NEGOCIO;
 
 const getBrazilDateTimeParts = () => {
   const parts = new Intl.DateTimeFormat('en-CA', {
@@ -53,6 +56,16 @@ export const getDuration = (serviceNames: string[] = [], services: ServiceLike[]
   return services.find((s) => (typeof s.id === 'string' && s.id === rawName) || normalizeKey(s.nome) === key);
 }).map((srv) => srv ?? {}));
 
+/** Já terminou e ninguém concluiu nem marcou falta: a mesma regra do relatório, com os dados da tela */
+export const estaSemBaixa = (app: Appointment, services: ServiceLike[], agora: Date) =>
+  semBaixaVencido({ status: app.status, inicio: instanteNoFuso(app.date, app.time), servicos: [{ duracao: getDuration(app.services, services) }] }, agora);
+
+/** Cartões do Portal do Colaborador: concluídos no mês de `hoje` e o próximo atendimento do dia que ainda não começou */
+export const resumoDoProfissional = (meus: Appointment[], hoje: string, agora: string) => ({
+  concluidosNoMes: meus.filter((a) => a.status === 'completed' && a.date.slice(0, 7) === hoje.slice(0, 7)).length,
+  proximo: meus.filter((a) => a.date === hoje && a.status === 'scheduled' && a.time >= agora).sort((a, b) => a.time.localeCompare(b.time))[0],
+});
+
 export const matchesAppointmentSearch = (appointment: Appointment, searchTerm: string): boolean => {
   const query = normalizeKey(searchTerm);
   if (!query) return true;
@@ -62,6 +75,7 @@ export const matchesAppointmentSearch = (appointment: Appointment, searchTerm: s
     appointment.contact,
     appointment.observation || '',
     ...(appointment.services || []),
+    codigoReserva(appointment.id),
   ].some(value => normalizeKey(value || '').includes(query));
 };
 

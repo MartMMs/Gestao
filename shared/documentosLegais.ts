@@ -8,7 +8,11 @@ export const TITULOS: Record<DocumentoLegal, string> = {
   privacidade: 'Política de Privacidade',
 };
 
-export const ATUALIZACAO = 'novembro de 2026';
+export const ATUALIZACAO = 'dezembro de 2026';
+// Versão gravada em Empresa.termosVersao quando o proprietário aceita (auto-trial ou 1º acesso). Mudou o texto, muda aqui
+export const VERSAO_TERMOS = '2026-12-14';
+// Contato de privacidade da plataforma quando CONTATO_PRIVACIDADE_EMAIL não está configurado
+export const CONTATO_PRIVACIDADE_PADRAO = 'privacidade@kore.app.br';
 
 export type Secao = { titulo: string; texto?: string[]; itens?: string[] };
 
@@ -16,9 +20,17 @@ export interface DadosEmpresa {
   nome: string;
   contato: string;
   endereco?: string;
+  // Encarregado (DPO) da plataforma Kore, operadora dos dados (CONTATO_PRIVACIDADE_EMAIL)
+  contatoPlataforma?: string;
 }
 
-export const termos = ({ nome, contato }: DadosEmpresa): Secao[] => [
+const papeis = (nome: string, contatoPlataforma = CONTATO_PRIVACIDADE_PADRAO): string[] => [
+  `${nome} é a CONTROLADORA dos dados pessoais: decide quais dados coleta, para quê e por quanto tempo, e responde aos pedidos dos titulares.`,
+  `A plataforma Kore é a OPERADORA (art. 5º, VII, e art. 39 da LGPD): fornece o sistema e trata os dados só para executar o serviço contratado por ${nome}, segundo as instruções dela, sem usá-los para fins próprios, sem vendê-los e sem compartilhá-los com outras empresas da plataforma (cada empresa tem seus dados isolados).`,
+  `Encarregado (DPO) da plataforma Kore: ${contatoPlataforma}.`,
+];
+
+export const termos = ({ nome, contato, contatoPlataforma }: DadosEmpresa): Secao[] => [
   {
     titulo: '1. Objeto',
     texto: [`Este sistema é usado exclusivamente na gestão de ${nome}:`],
@@ -63,17 +75,22 @@ export const termos = ({ nome, contato }: DadosEmpresa): Secao[] => [
     texto: [`O software é licenciado para uso de ${nome}. Código, estrutura e layout são protegidos pela legislação de software e de direitos autorais (Leis 9.609/1998 e 9.610/1998).`],
   },
   {
-    titulo: '6. Alterações e contato',
+    titulo: '6. Papéis na LGPD',
+    texto: papeis(nome, contatoPlataforma),
+  },
+  {
+    titulo: '7. Alterações e contato',
     texto: [`Estes Termos podem ser atualizados para refletir melhorias no sistema ou mudanças legais; a data no topo indica a versão em vigor. Dúvidas: ${contato}.`],
   },
 ];
 
-export const privacidade = ({ nome, contato, endereco }: DadosEmpresa): Secao[] => [
+export const privacidade = ({ nome, contato, endereco, contatoPlataforma }: DadosEmpresa): Secao[] => [
   {
     titulo: '1. Quem trata os seus dados',
     texto: [
       `${nome} é a controladora dos dados pessoais tratados neste sistema, conforme a Lei Geral de Proteção de Dados (Lei 13.709/2018, LGPD).`,
       `Canal do titular (pedidos sobre seus dados): ${contato}${endereco ? `, ou presencialmente em ${endereco}` : ''}.`,
+      ...papeis(nome, contatoPlataforma).slice(1),
     ],
   },
   {
@@ -90,6 +107,7 @@ export const privacidade = ({ nome, contato, endereco }: DadosEmpresa): Secao[] 
       'Agendar, confirmar e realizar atendimentos e manter o cadastro: execução de contrato (art. 7º, V);',
       'Gerir escalas, jornada e folgas da equipe: obrigação legal trabalhista e execução do contrato de trabalho (art. 7º, II e V);',
       'Ficha de anamnese: consentimento específico e destacado do cliente (art. 11, I), registrado com data e versão do termo aceito. Os dados servem só para avaliar se o procedimento é seguro para a pessoa;',
+      'Lembrete do horário por WhatsApp (e, quando ativo, a pergunta "1 = Sim, confirmo / 2 = Não poderei ir"): execução de contrato (art. 7º, V). A mensagem leva só primeiro nome, dia, hora e código da reserva, nunca o serviço ou dados de saúde. A resposta "Não" é registrada no agendamento e avisada à recepção, à supervisão e ao profissional;',
       'Registros de acesso e auditoria: segurança e exercício regular de direitos (art. 7º, VI e IX).',
     ],
   },
@@ -134,6 +152,7 @@ export const privacidade = ({ nome, contato, endereco }: DadosEmpresa): Secao[] 
       'corrigir dados incompletos, inexatos ou desatualizados;',
       'pedir anonimização, bloqueio ou eliminação de dados desnecessários ou tratados em desacordo com a lei;',
       'saber com quem seus dados foram compartilhados;',
+      'deixar de receber lembretes pelo WhatsApp: basta pedir à recepção, e o pedido vale na hora;',
       'revogar o consentimento. Sem a ficha de anamnese, quando ela é exigida para a segurança do procedimento, o atendimento pode não ser possível.',
     ],
   },
@@ -144,5 +163,36 @@ export const privacidade = ({ nome, contato, endereco }: DadosEmpresa): Secao[] 
   {
     titulo: '12. Alterações e reclamações',
     texto: ['Esta Política pode ser atualizada; a data no topo indica a versão em vigor. Se o seu pedido não for atendido, você pode reclamar à Autoridade Nacional de Proteção de Dados (ANPD).'],
+  },
+];
+
+/** Termos da plataforma (contrato Kore × empresa cliente), aceitos no auto-trial da página /kore */
+export const termosPlataforma = (contatoPlataforma = CONTATO_PRIVACIDADE_PADRAO): Secao[] => [
+  {
+    titulo: '1. O serviço',
+    texto: ['O Kore é um sistema online de agenda, equipe, clientes e autoatendimento. O teste grátis dura 14 dias e não pede cartão. Ao fim, para continuar é preciso escolher um plano; nenhum dado é apagado por causa do fim do teste.'],
+  },
+  {
+    titulo: '2. Papéis na LGPD',
+    texto: papeis('A empresa que cria a conta', contatoPlataforma),
+  },
+  {
+    titulo: '3. Responsabilidades da empresa',
+    itens: [
+      'manter seguras as senhas da equipe e dar a cada pessoa só o acesso de que precisa;',
+      'coletar dados de clientes com base legal adequada (o sistema registra o consentimento da ficha de anamnese e o pedido de não receber lembretes);',
+      'não usar o WhatsApp do sistema para propaganda em massa nem para contatos que não pediram mensagens.',
+    ],
+  },
+  {
+    titulo: '4. Segurança e cancelamento',
+    texto: [
+      'Dados isolados por empresa no banco, acesso por papel, histórico de quem viu cada ficha e cópias de segurança diárias.',
+      'Você pode cancelar quando quiser. Depois do cancelamento, os dados podem ser exportados e depois são excluídos no prazo combinado, salvo guarda exigida por lei.',
+    ],
+  },
+  {
+    titulo: '5. Contato',
+    texto: [`Dúvidas e pedidos sobre dados pessoais: ${contatoPlataforma}.`],
   },
 ];

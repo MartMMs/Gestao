@@ -2,16 +2,20 @@ import { Request, Response, NextFunction } from 'express';
 import jwt from 'jsonwebtoken';
 import bcrypt from 'bcryptjs';
 import crypto from 'node:crypto';
-import { prisma } from './db';
+import { prismaSistema } from './db';
 import { redisService } from './services/redisService';
 import { CABECALHO_CSRF, METODOS_SEGUROS, tokenDaRequisicao } from './lib/cookies';
 import { HttpError } from './lib/http';
-import { CODIGO_CSRF, CODIGO_TROCAR_SENHA } from '../shared/codigosErro';
+import { CODIGO_CSRF, CODIGO_EMPRESA_SUSPENSA, CODIGO_MODULO_INATIVO, CODIGO_TROCAR_SENHA } from '../shared/codigosErro';
+import { definirEmpresa } from './lib/contexto';
+import { empresaSuspensa, mensagemSuspensa, metaDaEmpresa, type MetaEmpresa } from './services/tenantService';
+import { moduloExigido } from './lib/modulos';
 
 import type { Papel } from './lib/usuarios';
 
 export { PAPEIS_VALIDOS, type Papel } from './lib/usuarios';
-export type UsuarioToken = { id: string; papel: Papel };
+// suporte: e-mail do Super Admin que abriu o painel no lugar desta pessoa (sessão de suporte do /master)
+export type UsuarioToken = { id: string; papel: Papel; empresaId: string; suporte?: string };
 
 // Chaves que já estiveram publicadas no código e nunca podem ser usadas
 const SEGREDOS_PROIBIDOS = new Set(['minha_chave_secreta_super_segura', 'ci-somente-teste-0123456789abcdef0123456789abcdef']);
@@ -29,7 +33,7 @@ export const getJwtSecret = () => {
 };
 
 // Cada token tem um id (jti) para ser revogado no logout e carrega a versão das credenciais do usuário (v)
-export const assinarToken = (usuario: UsuarioToken, versaoToken: number, expiresIn: jwt.SignOptions['expiresIn']) =>
+export const assinarToken = (usuario: Omit<UsuarioToken, 'empresaId'>, versaoToken: number, expiresIn: jwt.SignOptions['expiresIn']) =>
   jwt.sign({ ...usuario, v: versaoToken }, getJwtSecret(), { algorithm: 'HS256', expiresIn, jwtid: crypto.randomUUID() });
 
 const chaveRevogado = (jti: string) => `token:revogado:${jti}`;
@@ -89,12 +93,19 @@ export const revogarToken = async (token: string): Promise<string | null> => {
 
 export const getUsuario = (req: Request): UsuarioToken | undefined => (req as RequestAutenticado).user;
 
+const PREFIXO_SUPORTE = 'suporte:';
+/** Quem fica na trilha de acesso ao histórico do cliente: a pessoa, ou o suporte da plataforma com o e-mail dele */
+export const quemAcessou = (req: Request) => {
+  const u = getUsuario(req);
+  return u?.suporte ? `${PREFIXO_SUPORTE}${u.suporte}` : u?.id ?? 'desconhecido';
+};
+export const nomeDoSuporte = (id: string) => (id.startsWith(PREFIXO_SUPORTE) ? `Suporte da plataforma (${id.slice(PREFIXO_SUPORTE.length)})` : null);
+
+// O papel máximo do cliente é o Supervisor (o administrativo técnico fica no /master); `admin` legado vale igual
 export const usuarioEhSupervisor = (req: Request) => {
   const papel = getUsuario(req)?.papel;
   return papel === 'supervisor' || papel === 'admin';
 };
-
-export const usuarioEhAdmin = (req: Request) => getUsuario(req)?.papel === 'admin';
 
 // Supervisores, admins e recepção gerenciam a agenda de todos os profissionais
 export const usuarioGerenciaAgenda = (req: Request) => usuarioEhSupervisor(req) || getUsuario(req)?.papel === 'receptionist';
@@ -102,13 +113,20 @@ export const usuarioGerenciaAgenda = (req: Request) => usuarioEhSupervisor(req) 
 // Valida o token e confere no banco se o usuário continua ativo; o papel vem do banco (não do token),
 // então desativar ou rebaixar alguém vale imediatamente. Trocar senha/e-mail muda a versão e derruba tokens antigos.
 // Retorna null para token inválido, revogado, de versão antiga ou de usuário inativo.
-export const validarSessao = async (token: string): Promise<(UsuarioToken & { trocarSenha: boolean }) | null> => {
+export const validarSessao = async (token: string): Promise<(UsuarioToken & { trocarSenha: boolean; empresaSuspensa: boolean; meta: MetaEmpresa | null }) | null> => {
   const payload = decodificarToken(token);
   if (!payload) return null;
   if (payload.jti && await redisService.get(chaveRevogado(payload.jti))) return null;
-  const usuario = await prisma.colaborador.findUnique({ where: { id: payload.id }, select: { ativo: true, papel: true, versaoToken: true, trocarSenha: true } });
+  // Cliente de sistema: a empresa ainda não é conhecida (vem desta leitura, nunca do body/query)
+  const usuario = await prismaSistema.colaborador.findUnique({ where: { id: payload.id }, select: { ativo: true, papel: true, versaoToken: true, trocarSenha: true, empresaId: true } });
   if (!usuario?.ativo || payload.v !== usuario.versaoToken) return null;
-  return { id: payload.id, papel: usuario.papel as Papel, trocarSenha: usuario.trocarSenha };
+  const meta = await metaDaEmpresa(usuario.empresaId);
+  return {
+    id: payload.id, papel: usuario.papel as Papel, 
+    // A senha provisória é para o dono trocar: o suporte entra sem ela
+    trocarSenha: usuario.trocarSenha && !payload.suporte, empresaId: usuario.empresaId, suporte: payload.suporte,
+    empresaSuspensa: !meta || empresaSuspensa(meta), meta,
+  };
 };
 
 // Texto que acompanha o "senha incorreta": quantas faltam, ou que acabou de bloquear
@@ -138,11 +156,20 @@ const autenticar = (liberaSenhaProvisoria: boolean) => async (req: Request, res:
     // "sessão expirada" (o front leva ao login e guarda o rascunho), não "proteção CSRF"
     const usuario = await validarSessao(token);
     if (!usuario) return res.status(401).json({ erro: 'Sessão expirada. Faça login novamente.' });
+    if (usuario.empresaSuspensa) {
+      return res.status(403).json({ erro: mensagemSuspensa(usuario.meta), code: CODIGO_EMPRESA_SUSPENSA });
+    }
+    // Sempre ligado a uma rota (nunca em router.use): sem o padrão casado, falha fechado no catch
+    if (usuario.meta && moduloExigido(String(req.route.path), req.method, usuario.meta)) {
+      return res.status(403).json({ erro: 'Este recurso não faz parte do plano da sua empresa.', code: CODIGO_MODULO_INATIVO });
+    }
+    // Daqui em diante toda consulta roda na empresa de quem está logado (RLS)
+    definirEmpresa(usuario.empresaId);
     if (violaCsrf(req, token, viaCookie)) return res.status(403).json({ erro: 'Requisição recusada (proteção CSRF). Recarregue a página.', code: CODIGO_CSRF });
     if (usuario.trocarSenha && !liberaSenhaProvisoria) {
       return res.status(403).json({ erro: 'Troque a sua senha provisória para continuar.', code: CODIGO_TROCAR_SENHA });
     }
-    (req as RequestAutenticado).user = { id: usuario.id, papel: usuario.papel };
+    (req as RequestAutenticado).user = { id: usuario.id, papel: usuario.papel, empresaId: usuario.empresaId, suporte: usuario.suporte };
     next();
   } catch (error) {
     next(error);
@@ -153,7 +180,7 @@ export const verificarTokenSenhaProvisoria = autenticar(true);
 
 export const verificarSupervisor = (req: Request, res: Response, next: NextFunction) => {
   if (!usuarioEhSupervisor(req)) {
-    return res.status(403).json({ erro: 'Acesso negado. Ação restrita a supervisores e administradores.' });
+    return res.status(403).json({ erro: 'Acesso negado. Ação restrita à supervisão.' });
   }
   next();
 };

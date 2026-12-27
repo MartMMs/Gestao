@@ -8,6 +8,7 @@ import {
   fetchAutoatendimentoConfig,
   fetchAutoatendimentoEmpresa,
   cancelarReservaAutoatendimento,
+  empresaDoTotem,
   type DadosClienteTotem,
 } from '../services/autoatendimentoService';
 import { StepCatalog } from './StepCatalog';
@@ -16,6 +17,10 @@ import { StepIdentification, limparRascunhoIdentificacao } from './StepIdentific
 import { StepCheckout } from './StepCheckout';
 import { StepSuccessVoucher } from './StepSuccessVoucher';
 import { useModal } from '../../../hooks/useModal';
+import { linkDaLandingKore } from '../../../config/hosts';
+import { MarcaEmpresa } from '../../../components/MarcaEmpresa';
+import { useTelaLogin } from '../../company/loginAparenciaApi';
+import { ByKoreBadge } from '../../../components/ByKoreBadge';
 
 // Sem toque nesse tempo, o totem recomeça (o voucher, com dados do cliente, sai da tela antes)
 const TEMPO_INATIVIDADE_MS = 2 * 60_000;
@@ -29,15 +34,20 @@ type Step = 1 | 2 | 3 | 4 | 5;
 
 export function AutoatendimentoView({ onExitToPortal }: AutoatendimentoViewProps) {
   const [currentStep, setCurrentStep] = useState<Step>(1);
+  // Cada etapa abre pelo título, não no ponto em que a anterior foi rolada
+  useEffect(() => { window.scrollTo({ top: 0, behavior: 'instant' }); }, [currentStep]);
   const [services, setServices] = useState<Service[]>([]);
   const [config, setConfig] = useState<AutoatendimentoConfig | null>(null);
   const [empresa, setEmpresa] = useState<ConfiguracaoEmpresa | null>(null);
+  const logoEmpresa = useTelaLogin(empresaDoTotem(), true).data?.empresa?.logoUrl;
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
   // Estados do funil
   const [selectedServices, setSelectedServices] = useState<Service[]>([]);
   const [selectedService, setSelectedService] = useState<Service | null>(null);
+  // Serviço de casal/grupo: quantas pessoas vêm (1 nos demais)
+  const [pessoas, setPessoas] = useState(1);
   const [reservation, setReservation] = useState<AutoatendimentoReservaSession | null>(null);
   const [clientData, setClientData] = useState<DadosClienteTotem | null>(null);
   const [voucher, setVoucher] = useState<Voucher | null>(null);
@@ -65,8 +75,8 @@ export function AutoatendimentoView({ onExitToPortal }: AutoatendimentoViewProps
     let mounted = true;
     Promise.all([
       fetchAutoatendimentoServicos(),
-      fetchAutoatendimentoConfig().catch(() => null),
-      fetchAutoatendimentoEmpresa().catch(() => null),
+      fetchAutoatendimentoConfig(), // sem a config a tela mostraria as etapas de pagamento erradas
+      fetchAutoatendimentoEmpresa().catch(() => null), // só nome e ícone: o padrão serve
     ])
       .then(([servicosData, configData, empresaData]) => {
         if (mounted) {
@@ -84,23 +94,30 @@ export function AutoatendimentoView({ onExitToPortal }: AutoatendimentoViewProps
       });
 
     // Conexão em tempo real via WebSocket: se o admin adicionar/editar itens, atualiza na hora!
-    const socket = io(getSocketUrl(), { transports: ['websocket', 'polling'] });
+    const socket = io(getSocketUrl(), { transports: ['websocket', 'polling'], auth: { slug: empresaDoTotem() ?? undefined } });
 
+    const recarregarCatalogo = () => fetchAutoatendimentoServicos().then((servicosData) => {
+      if (mounted) setServices(servicosData || []);
+    }).catch(() => { /* mantém o catálogo atual; o próximo evento tenta de novo */ });
     socket.on('db_updated', (payload?: { escopos?: string[] }) => {
       // Reserva de outro cliente não muda o catálogo: só recarrega quando serviços/equipe mudaram
       const escopos = payload?.escopos;
       if (Array.isArray(escopos) && escopos.length > 0 && !escopos.some((e) => e === 'services' || e === 'employees')) return;
-      fetchAutoatendimentoServicos().then((servicosData) => {
-        if (mounted) setServices(servicosData || []);
-      });
+      void recarregarCatalogo();
     });
+    // Sem rede por um tempo (4G, celular bloqueado): ao reconectar, busca o catálogo de novo (avisos perdidos na queda)
+    socket.io.on('reconnect', () => { void recarregarCatalogo(); });
 
+    // O aviso traz só a config do totem: modo solo e dias fechados (vindos da empresa) ficam como estavam
     socket.on('autoatendimento:config_atualizada', (newConfig) => {
-      if (mounted) setConfig(newConfig);
+      if (mounted) setConfig((atual) => ({ ...atual, ...newConfig }));
     });
 
     socket.on('empresa:config_atualizada', (newEmpresa) => {
-      if (mounted) setEmpresa(newEmpresa);
+      if (!mounted) return;
+      setEmpresa(newEmpresa);
+      // Dias fechados e modo solo saem de /autoatendimento/config: busca de novo
+      fetchAutoatendimentoConfig().then((c) => { if (mounted && c) setConfig(c); }).catch(() => { /* mantém a atual */ });
     });
 
     return () => {
@@ -118,6 +135,7 @@ export function AutoatendimentoView({ onExitToPortal }: AutoatendimentoViewProps
     const handleBeforeUnload = () => {
       if (reservaPendenteRef.current) {
         cancelarReservaAutoatendimento(reservaPendenteRef.current.token);
+        reservaPendenteRef.current = null; // beforeunload e pagehide disparam juntos: cancela uma vez só
       }
     };
     // pagehide cobre o "voltar" do navegador e o Safari do celular, onde beforeunload nem sempre dispara
@@ -134,11 +152,16 @@ export function AutoatendimentoView({ onExitToPortal }: AutoatendimentoViewProps
   }, []);
 
   // Alterna itens no carrinho de produtos / serviços
+  // Serviço para mais de uma pessoa vai sozinho no carrinho (o servidor recusa misturar): escolher um troca o carrinho
   const handleToggleService = (service: Service) => {
     setSelectedServices((prev) => {
       const exists = prev.some((s) => s.id === service.id);
-      const updated = exists ? prev.filter((s) => s.id !== service.id) : [...prev, service];
+      const ehGrupo = (s: Service) => (s.maxPessoas ?? 1) > 1;
+      const updated = exists
+        ? prev.filter((s) => s.id !== service.id)
+        : ehGrupo(service) || prev.some(ehGrupo) ? [service] : [...prev, service];
       setSelectedService(updated[0] || null);
+      setPessoas(updated.find(ehGrupo)?.minPessoas ?? 1);
       return updated;
     });
   };
@@ -146,6 +169,7 @@ export function AutoatendimentoView({ onExitToPortal }: AutoatendimentoViewProps
   const handleSelectSingleService = (service: Service) => {
     setSelectedServices([service]);
     setSelectedService(service);
+    setPessoas(service.minPessoas ?? 1);
   };
 
   // Transições de etapa
@@ -189,6 +213,7 @@ export function AutoatendimentoView({ onExitToPortal }: AutoatendimentoViewProps
     setVoucher(null);
     setSelectedServices([]);
     setSelectedService(null);
+    setPessoas(1);
     setShowExpiredModal(false);
     setCurrentStep(1);
   };
@@ -235,6 +260,19 @@ export function AutoatendimentoView({ onExitToPortal }: AutoatendimentoViewProps
     setCurrentStep(3);
   };
 
+  // Voltar do navegador/celular no meio do fluxo volta uma etapa (antes saía do site e perdia tudo)
+  const voltarEtapaRef = useRef<() => void>(() => {});
+  voltarEtapaRef.current = currentStep === 2 ? handleStepBackFromSchedule : currentStep === 3 ? handleStepBackFromId : currentStep === 4 ? handleStepBackFromCheckout : () => {};
+  const noMeioDoFluxo = currentStep >= 2 && currentStep <= 4;
+  useEffect(() => {
+    if (noMeioDoFluxo && !window.history.state?.totemVoltar) window.history.pushState({ ...window.history.state, totemVoltar: true }, '');
+  }, [noMeioDoFluxo, currentStep]);
+  useEffect(() => {
+    const voltar = () => voltarEtapaRef.current();
+    window.addEventListener('popstate', voltar);
+    return () => window.removeEventListener('popstate', voltar);
+  }, []);
+
   // Totem público: sem interação, volta ao início e descarta tudo (dados digitados, reserva e voucher na tela)
   const reiniciarRef = useRef(handleRestart);
   reiniciarRef.current = handleRestart;
@@ -256,23 +294,16 @@ export function AutoatendimentoView({ onExitToPortal }: AutoatendimentoViewProps
   }, [currentStep]);
 
   return (
-    <div className="w-full max-w-5xl mx-auto px-4 py-6 sm:py-8 space-y-6">
+    <div className="totem-toque w-full max-w-5xl mx-auto px-4 pt-6 pb-8 sm:py-8 space-y-6">
       {/* Barra de Cabeçalho / Branding e Botão Voltar ao Portal */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-outline-variant/15">
         <div className="flex items-center gap-3 min-w-0">
-          <div className="w-11 h-11 sm:w-12 sm:h-12 rounded-2xl bg-primary/10 border border-primary/20 flex items-center justify-center text-primary shrink-0 shadow-xs">
-            <span className="material-symbols-outlined text-2xl sm:text-3xl">{empresa?.icone || 'storefront'}</span>
-          </div>
+          <MarcaEmpresa nome={empresa?.nomeEmpresa || 'Agendamento'} logoUrl={logoEmpresa} />
           <div className="min-w-0">
-            <h1 className="text-base sm:text-xl font-serif italic text-primary font-bold leading-tight line-clamp-2 break-words">
-              {empresa?.nomeEmpresa || 'Autoatendimento'}
+            <h1 className="font-body text-base sm:text-xl font-semibold tracking-tight text-on-surface leading-tight line-clamp-2 break-words">
+              {empresa?.nomeEmpresa || 'Agendamento online'}
             </h1>
-            <div className="flex items-center gap-2 mt-0.5">
-              <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse shrink-0" />
-              <span className="text-[11px] sm:text-xs uppercase tracking-widest text-on-surface-variant/90 font-bold">
-                Totem Autoatendimento
-              </span>
-            </div>
+            {empresa?.slogan && <p className="mt-0.5 text-xs sm:text-sm text-on-surface-variant line-clamp-1">{empresa.slogan}</p>}
           </div>
         </div>
         {/* No subdomínio do totem não há portal para voltar: o cliente recomeça, e a reserva em aberto é liberada */}
@@ -280,7 +311,7 @@ export function AutoatendimentoView({ onExitToPortal }: AutoatendimentoViewProps
           <button
             type="button"
             onClick={handleRestart}
-            className="inline-flex items-center gap-2 px-4 py-2 rounded-full border border-outline-variant/30 text-xs font-semibold text-on-surface-variant hover:text-primary hover:border-primary/40 bg-surface-container transition-all cursor-pointer shadow-xs shrink-0 self-start sm:self-auto active:scale-95"
+            className="inline-flex items-center gap-2 px-4 py-2 min-h-11 rounded-full border border-outline-variant/30 text-xs font-semibold text-on-surface-variant hover:text-primary hover:border-primary/40 bg-surface-container transition-all cursor-pointer shadow-xs shrink-0 self-start sm:self-auto active:scale-95"
             title="Recomeçar"
           >
             <span className="material-symbols-outlined text-base">restart_alt</span>
@@ -291,7 +322,7 @@ export function AutoatendimentoView({ onExitToPortal }: AutoatendimentoViewProps
           <button
             type="button"
             onClick={handleExitToPortal}
-            className="inline-flex items-center gap-2 px-4 py-2 rounded-full border border-outline-variant/30 text-xs font-semibold text-on-surface-variant hover:text-primary hover:border-primary/40 bg-surface-container transition-all cursor-pointer shadow-xs shrink-0 self-start sm:self-auto active:scale-95"
+            className="inline-flex items-center gap-2 px-4 py-2 min-h-11 rounded-full border border-outline-variant/30 text-xs font-semibold text-on-surface-variant hover:text-primary hover:border-primary/40 bg-surface-container transition-all cursor-pointer shadow-xs shrink-0 self-start sm:self-auto active:scale-95"
             title="Voltar ao Portal"
           >
             <span className="material-symbols-outlined text-base">arrow_back</span>
@@ -361,13 +392,8 @@ export function AutoatendimentoView({ onExitToPortal }: AutoatendimentoViewProps
         /* Conteúdo Dinâmico por Etapa */
         <div className="min-h-[480px]">
         {loading ? (
-          <div className="h-64 flex flex-col items-center justify-center gap-3 text-on-surface-variant">
-            <span className="material-symbols-outlined text-4xl animate-spin text-primary">
-              progress_activity
-            </span>
-            <p className="text-xs uppercase tracking-widest font-bold">
-              Carregando catálogo de autoatendimento...
-            </p>
+          <div className="grid gap-4 sm:grid-cols-2" role="status" aria-label="Carregando catálogo de autoatendimento">
+            {[0, 1, 2, 3].map((i) => <div key={i} className="skeleton h-36 rounded-2xl" />)}
           </div>
         ) : error ? (
           <div className="p-6 rounded-2xl bg-error/10 border border-error/30 text-error text-center space-y-2">
@@ -399,6 +425,8 @@ export function AutoatendimentoView({ onExitToPortal }: AutoatendimentoViewProps
                   onContinue={handleSelectServiceAndContinue}
                   empresa={empresa}
                   percentualSinal={cobraOnline ? config?.percentualSinal ?? null : null}
+                  pessoas={pessoas}
+                  onChangePessoas={setPessoas}
                 />
               </motion.div>
             )}
@@ -414,6 +442,11 @@ export function AutoatendimentoView({ onExitToPortal }: AutoatendimentoViewProps
                 <StepSchedule
                   services={selectedServices.length > 0 ? selectedServices : (selectedService ? [selectedService] : [])}
                   service={selectedService || selectedServices[0]}
+                  pessoas={pessoas}
+                  tempoLockMinutos={config?.tempoLockMinutos ?? 10}
+                  modoSolo={Boolean(config?.modoSolo)}
+                  avisosFechados={config?.avisosFechados ?? []}
+                  empresa={empresa}
                   onSlotReserved={handleSlotReserved}
                   onBack={handleStepBackFromSchedule}
                 />
@@ -437,6 +470,7 @@ export function AutoatendimentoView({ onExitToPortal }: AutoatendimentoViewProps
                   reservation={reservation}
                   nomeEmpresa={empresa?.nomeEmpresa}
                   segmento={empresa?.segmento}
+                  whatsappAtivo={empresa?.whatsappAtivo}
                   onSubmit={handleIdentificationSubmit}
                   onBack={handleStepBackFromId}
                 />
@@ -457,6 +491,8 @@ export function AutoatendimentoView({ onExitToPortal }: AutoatendimentoViewProps
                   onPaymentSuccess={handlePaymentSuccess}
                   onExpired={handleReservationExpired}
                   onBack={handleStepBackFromCheckout}
+                  turnstileSiteKey={config?.turnstileSiteKey}
+                  whatsappEmpresa={empresa?.telefoneContato}
                 />
               </motion.div>
             )}
@@ -477,9 +513,11 @@ export function AutoatendimentoView({ onExitToPortal }: AutoatendimentoViewProps
       </div>
       )}
 
+      <div className="flex justify-end"><ByKoreBadge href={linkDaLandingKore()} /></div>
+
       {/* Modal de Tempo Expirado */}
       {showExpiredModal && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-50 bg-black/65 backdrop-blur-[2px] flex items-center justify-center p-4">
           <div role="alertdialog" aria-modal="true" aria-label="Tempo de Reserva Expirado" className="bg-surface-container-lowest border border-outline-variant/30 rounded-3xl p-6 sm:p-8 max-w-md w-full shadow-2xl text-center space-y-4">
             <div className="w-14 h-14 rounded-full bg-error/10 border border-error/20 flex items-center justify-center text-error mx-auto">
               <span className="material-symbols-outlined text-3xl">timer_off</span>
@@ -488,7 +526,7 @@ export function AutoatendimentoView({ onExitToPortal }: AutoatendimentoViewProps
               Tempo de Reserva Expirado
             </h3>
             <p className="text-xs text-on-surface-variant font-body leading-relaxed">
-              Para garantir que todos tenham acesso justo aos horários, a reserva temporária de {reservation?.tempoLockMinutos ?? config?.tempoLockMinutos ?? 10} minutos expirou e a cabine foi liberada.
+              Para garantir que todos tenham acesso justo aos horários, a reserva temporária de {reservation?.tempoLockMinutos ?? config?.tempoLockMinutos ?? 10} minutos expirou e o horário foi liberado.
             </p>
             <button
               type="button"

@@ -144,9 +144,8 @@ const parseStoredUser = (): Employee | null => {
     const parsed = JSON.parse(raw);
     if (!parsed || typeof parsed !== 'object') return null;
 
-    const role = parsed.role === 'admin'
-      ? 'admin'
-      : parsed.role === 'supervisor'
+    // `admin` legado abre a mesma visão unificada do Supervisor
+    const role = parsed.role === 'admin' || parsed.role === 'supervisor'
       ? 'supervisor'
       : parsed.role === 'receptionist'
       ? 'receptionist'
@@ -160,13 +159,13 @@ const parseStoredUser = (): Employee | null => {
       name: typeof parsed.name === 'string' ? parsed.name : 'Usuário',
       email: typeof parsed.email === 'string' ? parsed.email : '',
       usuario: typeof parsed.usuario === 'string' ? parsed.usuario : undefined,
+      // Sem ele, o totem aberto no portal depois de recarregar seria o da empresa padrão
+      empresaSlug: typeof parsed.empresaSlug === 'string' ? parsed.empresaSlug : undefined,
       role,
       specialty: typeof parsed.specialty === 'string' ? parsed.specialty : '',
       avatar: typeof parsed.avatar === 'string'
         ? parsed.avatar
         : `https://api.dicebear.com/7.x/notionists/svg?seed=${encodeURIComponent(typeof parsed.name === 'string' ? parsed.name : 'usuario')}`,
-      rating: typeof parsed.rating === 'number' ? parsed.rating : 5,
-      completedServices: typeof parsed.completedServices === 'number' ? parsed.completedServices : 0,
       diasTrabalho: typeof parsed.diasTrabalho === 'string' ? parsed.diasTrabalho : '1,2,3,4,5,6',
       bloqueios: Array.isArray(parsed.bloqueios) ? parsed.bloqueios : [],
       cargo: typeof parsed.cargo === 'string' ? parsed.cargo : undefined,
@@ -232,6 +231,44 @@ const hydrateInitialAuthState = (): InitialAuthState => {
     // Marcador de "logado": o token de verdade está no cookie HttpOnly, enviado pelo navegador
     token: SESSAO_COOKIE,
   };
+};
+
+// Grava a sessão que o servidor acabou de abrir (login ou acesso de suporte pelo /master) e devolve o usuário.
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export const gravarSessaoDoLogin = (data: any): Employee => {
+  iniciarNovaSessao();
+  definirTokenCsrf(data.csrf);
+  
+  // O servidor gravou o cookie de sessão; aqui fica só a validade, para avisar a expiração na hora
+  persistSessionMeta(buildSessionMeta(typeof data.expiraEm === 'number' ? data.expiraEm : null));
+  
+  const loggedUser: Employee = {
+    id: String(data.usuario.id),
+    name: data.usuario.nome || 'Usuário',
+    // Quem entrou pelo usuário não tem e-mail: o login digitado não vira e-mail na sessão
+    email: data.usuario.email || '',
+    usuario: data.usuario.usuario || undefined,
+    role: data.usuario.papel === 'admin' ? 'supervisor' : (['supervisor', 'receptionist'].includes(data.usuario.papel) ? data.usuario.papel : 'collaborator'),
+    specialty: data.usuario.especialidade,
+    avatar: `https://api.dicebear.com/7.x/notionists/svg?seed=${data.usuario.nome || 'usuario'}`,
+    diasTrabalho: data.usuario.diasTrabalho ?? '1,2,3,4,5,6',
+    bloqueios: [],
+    trocarSenha: data.usuario.trocarSenha === true,
+    empresaSlug: typeof data.usuario.empresaSlug === 'string' ? data.usuario.empresaSlug : undefined,
+  };
+  
+  try {
+    // Rascunhos de outro usuário (sessão expirada em computador compartilhado) são descartados
+    // Sem dono registrado (cadastro anterior a esta regra) o rascunho é tratado como de outra pessoa
+    if (sessionStorage.getItem(RASCUNHO_DONO_KEY) !== loggedUser.id) limparRascunhos();
+    registrarDonoRascunhos(loggedUser.id);
+  } catch {
+    // noop
+  }
+  // Antes do render: as consultas da tela nova já usam a chave desta sessão (nada da tela de login)
+  definirUsuarioDaSessao(loggedUser.id);
+  localStorage.setItem(USER_STORAGE_KEY, JSON.stringify(loggedUser));
+  return loggedUser;
 };
 
 // site: campo-isca do formulário (pessoas deixam vazio); aoVerificarRobo: avisa a tela enquanto a prova de trabalho roda
@@ -304,40 +341,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         throw new Error(erro?.erro || 'Usuário ou senha incorretos.');
       }
 
-      const data = await response.json();
-      iniciarNovaSessao();
-      definirTokenCsrf(data.csrf);
-      
-      // O servidor gravou o cookie de sessão; aqui fica só a validade, para avisar a expiração na hora
+      const loggedUser = gravarSessaoDoLogin(await response.json());
       setToken(SESSAO_COOKIE);
-      persistSessionMeta(buildSessionMeta(typeof data.expiraEm === 'number' ? data.expiraEm : null));
-      
-      const loggedUser: Employee = {
-        id: String(data.usuario.id),
-        name: data.usuario.nome || 'Usuário',
-        // Quem entrou pelo usuário não tem e-mail: o login digitado não vira e-mail na sessão
-        email: data.usuario.email || '',
-        usuario: data.usuario.usuario || undefined,
-        role: (['admin', 'supervisor', 'receptionist'].includes(data.usuario.papel) ? data.usuario.papel : 'collaborator'),
-        specialty: data.usuario.especialidade,
-        avatar: `https://api.dicebear.com/7.x/notionists/svg?seed=${data.usuario.nome || 'usuario'}`,
-        rating: 5.0,
-        completedServices: 0,
-        diasTrabalho: data.usuario.diasTrabalho ?? '1,2,3,4,5,6',
-        bloqueios: [],
-        trocarSenha: data.usuario.trocarSenha === true,
-      };
-      
-      try {
-        // Rascunhos de outro usuário (sessão expirada em computador compartilhado) são descartados
-        // Sem dono registrado (cadastro anterior a esta regra) o rascunho é tratado como de outra pessoa
-        if (sessionStorage.getItem(RASCUNHO_DONO_KEY) !== loggedUser.id) limparRascunhos();
-        registrarDonoRascunhos(loggedUser.id);
-      } catch {
-        // noop
-      }
       setCurrentUser(loggedUser);
-      localStorage.setItem(USER_STORAGE_KEY, JSON.stringify(loggedUser));
       setLoginError(null);
     } catch (err) {
       setLoginError(err instanceof Error && err.message && !/fetch/i.test(err.message)

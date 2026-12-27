@@ -1,3 +1,4 @@
+import { empresaAtual } from '../lib/contexto';
 import Redis from 'ioredis';
 import { config } from '../env';
 import { ServicoIndisponivelError } from '../lib/http';
@@ -88,10 +89,20 @@ class InMemoryRedisFallback {
   }
 }
 
+// Chaves de uma empresa levam o prefixo dela: emp:<empresaId>:... (reservas, limites do totem, WhatsApp). Ficam globais
+// só as da plataforma: sessão revogada, segurança do login (e-mail é único na plataforma) e metadados das empresas.
+// Idempotente (getSession chama get). Sem empresa no contexto, a chave fica sem prefixo (tarefas de sistema).
+const GLOBAIS = ['token:revogado:', 'seguranca:', 'ratelimit:login:', 'tenant:', 'emp:'];
+export const chaveDaEmpresa = (chave: string) => {
+  const empresaId = empresaAtual();
+  return !empresaId || GLOBAIS.some((g) => chave.startsWith(g)) ? chave : `emp:${empresaId}:${chave}`;
+};
+
 class RedisManager {
   private client: Redis | null = null;
   private memoria = new InMemoryRedisFallback();
   private isConnected = false;
+  private avisouLimiteEmMemoria = false;
   // Fora de produção (uma instância, desenvolvimento) a memória local substitui o Redis
   private readonly permiteMemoria = !config.producao;
 
@@ -105,11 +116,18 @@ class RedisManager {
     this.init();
   }
 
+  /** Saúde para o painel da plataforma: conectado, ou usando a memória local (só fora de produção) */
+  get estado(): 'conectado' | 'memoria' | 'fora' {
+    return this.isConnected ? 'conectado' : this.permiteMemoria ? 'memoria' : 'fora';
+  }
+
   private init() {
     const redisUrl = config.redisUrl;
     try {
       this.client = new Redis(redisUrl, {
         maxRetriesPerRequest: 1,
+        // Junta os comandos do mesmo ciclo num envio só (ex.: as vagas da sala na /disponibilidade)
+        enableAutoPipelining: true,
         enableReadyCheck: true,
         connectTimeout: 2000,
         // Em produção tenta reconectar para sempre; em desenvolvimento desiste e usa a memória
@@ -142,6 +160,7 @@ class RedisManager {
   }
 
   async acquireLock(key: string, ttlSeconds: number, lockId: string): Promise<boolean> {
+    key = chaveDaEmpresa(key);
     try {
       if (this.isConnected && this.client) {
         const result = await this.client.set(key, lockId, 'EX', ttlSeconds, 'NX');
@@ -155,6 +174,7 @@ class RedisManager {
   }
 
   async releaseLock(key: string, lockId: string): Promise<boolean> {
+    key = chaveDaEmpresa(key);
     const luaScript = `
       if redis.call("get", KEYS[1]) == ARGV[1] then
         return redis.call("del", KEYS[1])
@@ -175,6 +195,7 @@ class RedisManager {
   }
 
   async setSession(key: string, data: unknown, ttlSeconds = 600): Promise<void> {
+    key = chaveDaEmpresa(key);
     const value = JSON.stringify(data);
     try {
       if (this.isConnected && this.client) {
@@ -188,6 +209,7 @@ class RedisManager {
   }
 
   async get(key: string): Promise<string | null> {
+    key = chaveDaEmpresa(key);
     try {
       if (this.isConnected && this.client) {
         return await this.client.get(key);
@@ -199,6 +221,7 @@ class RedisManager {
   }
 
   async set(key: string, value: string, ttlSeconds?: number): Promise<void> {
+    key = chaveDaEmpresa(key);
     try {
       if (this.isConnected && this.client) {
         if (typeof ttlSeconds === 'number') {
@@ -219,6 +242,7 @@ class RedisManager {
   }
 
   async getSession<T>(key: string): Promise<T | null> {
+    key = chaveDaEmpresa(key);
     const raw = await this.get(key);
     try {
       return raw ? (JSON.parse(raw) as T) : null;
@@ -228,6 +252,7 @@ class RedisManager {
   }
 
   async getTtl(key: string): Promise<number> {
+    key = chaveDaEmpresa(key);
     try {
       if (this.isConnected && this.client) {
         return await this.client.ttl(key);
@@ -238,7 +263,30 @@ class RedisManager {
     return await this.memoriaOuFalha().ttl(key);
   }
 
+  /**
+   * Chaves de antes da multiempresa (sem prefixo) passam para a empresa padrão, com o prazo que tinham: sem isso, o
+   * primeiro job depois do deploy reenviaria lembretes já enviados e as respostas pendentes se perderiam.
+   * shortcut: só faz efeito na primeira subida da versão multiempresa; pode sair quando todas as instalações passarem
+   */
+  async adotarChavesAntigas(empresaId: string, prefixos: string[]): Promise<number> {
+    if (!this.client) return 0;
+    let total = 0;
+    for (const prefixo of prefixos) {
+      let cursor = '0';
+      do {
+        const [proximo, chaves] = await this.client.scan(cursor, 'MATCH', `${prefixo}*`, 'COUNT', 500);
+        for (const chave of chaves) {
+          // O SCAN pode repetir uma chave já renomeada, ou ela vencer no meio: "no such key" não interrompe as outras
+          total += await this.client.renamenx(chave, `emp:${empresaId}:${chave}`).catch((erro: Error) => { if (/no such key/i.test(erro.message)) return 0; throw erro; });
+        }
+        cursor = proximo;
+      } while (cursor !== '0');
+    }
+    return total;
+  }
+
   async deleteKey(key: string): Promise<number> {
+    key = chaveDaEmpresa(key);
     try {
       if (this.isConnected && this.client) {
         return await this.client.del(key);
@@ -253,6 +301,7 @@ class RedisManager {
   // Só se a chave ainda existir: um DECR depois de ela expirar criaria um contador -1 sem validade, que nunca
   // mais expira e acumula erros para sempre (o IP da recepção ficaria bloqueado de vez).
   async devolverTentativa(key: string): Promise<void> {
+    key = chaveDaEmpresa(key);
     try {
       if (this.isConnected && this.client) {
         await this.client.eval(
@@ -268,6 +317,7 @@ class RedisManager {
   }
 
   async rateLimit(key: string, maxRequests = 40, windowSeconds = 60): Promise<{ allowed: boolean; remaining: number }> {
+    key = chaveDaEmpresa(key);
     try {
       if (this.isConnected && this.client) {
         // Atômico, e a validade é posta sempre que faltar (não só no 1º incremento): um contador nunca fica eterno
@@ -283,9 +333,15 @@ class RedisManager {
     } catch {
       // Fallback
     }
-    const count = await this.memoriaOuFalha().incr(key);
+    // Contador não guarda dado de ninguém: sem Redis (até em produção) conta na memória desta instância em vez de
+    // derrubar a rota com 503. shortcut: com várias instâncias cada uma conta à parte, use Redis de alta disponibilidade
+    if (!this.permiteMemoria && !this.avisouLimiteEmMemoria) {
+      this.avisouLimiteEmMemoria = true;
+      console.warn('[REDIS] Indisponível: limites de tentativas contando na memória desta instância.');
+    }
+    const count = await this.memoria.incr(key);
     if (count === 1) {
-      await this.memoriaOuFalha().expire(key, windowSeconds);
+      await this.memoria.expire(key, windowSeconds);
     }
     return {
       allowed: count <= maxRequests,
@@ -296,6 +352,7 @@ class RedisManager {
   // Contador com janela deslizante: cada incremento renova a validade (expira só depois de `windowSeconds` sem uso).
   // Para erros de login: enquanto o ataque continua, o contador não zera no meio dele
   async incrementarRenovando(key: string, windowSeconds: number): Promise<number> {
+    key = chaveDaEmpresa(key);
     try {
       if (this.isConnected && this.client) {
         return Number(await this.client.eval(

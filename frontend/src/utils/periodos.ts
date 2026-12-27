@@ -1,5 +1,6 @@
+import { diaISODe } from '@shared/datasBR';
 // Datas AAAA-MM-DD no fuso do negócio (o navegador pode estar em outro fuso)
-export const hojeNoNegocio = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo' }).format(new Date());
+export const hojeNoNegocio = () => diaISODe(new Date());
 
 export type PeriodoRapido = 'mes' | 'mesPassado' | '30dias' | '12meses';
 

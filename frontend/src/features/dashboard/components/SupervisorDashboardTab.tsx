@@ -1,9 +1,11 @@
 import React, { useState, useMemo } from 'react';
+import { formatarReais } from '../../../utils/formatters';
 import { motion } from 'motion/react';
 import { Appointment, Employee, Service } from '../../../types';
 import { getBrazilCurrentTimeString, getLocalTodayString } from '../../../features/appointments/utils/appointmentCore';
 import { valorDoAtendimento } from '../../../utils/valorAtendimento';
-import { useRelatorioFinanceiro } from '../../../api';
+import { isApiError, useRelatorioFinanceiro, type RelatorioFinanceiro } from '../../../api';
+import { iniciais } from '../../planning/utils/turnos';
 import { useAuth } from '../../../AuthContext';
 import { hojeNoNegocio, periodoRapido } from '../../../utils/periodos';
 
@@ -12,6 +14,20 @@ interface SupervisorDashboardTabProps {
   services: Service[];
   employees: Employee[];
 }
+
+/** A equipe atual mais quem atendeu no período e já saiu: a soma fecha com o total. Do que mais atendeu para o que menos */
+export const produtividadeDaEquipe = (employees: Employee[], profissionais: RelatorioFinanceiro['profissionais']) => {
+  const porId = new Map(profissionais.map((p) => [p.colaboradorId, p]));
+  const equipe = employees.map((e) => ({ id: e.id, name: e.name, avatar: e.avatar as string | undefined, ativo: true, concluidos: porId.get(e.id)?.concluidos ?? 0 }));
+  const naEquipe = new Set(employees.map((e) => e.id));
+  const outros = profissionais.filter((p) => p.concluidos > 0 && !naEquipe.has(p.colaboradorId))
+    .map((p) => ({ id: p.colaboradorId, name: p.nome, avatar: undefined, ativo: p.ativo, concluidos: p.concluidos }));
+  return [...equipe, ...outros].sort((a, b) => b.concluidos - a.concluidos);
+};
+
+const Foto = ({ pessoa, borda }: { pessoa: { name: string; avatar?: string }; borda: string }) => (pessoa.avatar
+  ? <img src={pessoa.avatar} alt="" className={`w-10 h-10 rounded-full object-cover border ${borda}`} />
+  : <span aria-hidden="true" className={`w-10 h-10 shrink-0 rounded-full border ${borda} bg-surface-container flex items-center justify-center text-xs font-bold text-on-surface-variant`}>{iniciais(pessoa.name)}</span>);
 
 export function SupervisorDashboardTab({ appointments, services, employees }: SupervisorDashboardTabProps) {
   const [revenueFilter, setRevenueFilter] = useState<'all' | 'month'>('month');
@@ -22,8 +38,8 @@ export function SupervisorDashboardTab({ appointments, services, employees }: Su
   const hoje = hojeNoNegocio();
   const mes = useMemo(() => periodoRapido('mes', hoje), [hoje]);
   const ano = useMemo(() => periodoRapido('12meses', hoje), [hoje]);
-  const { data: relatorioMes } = useRelatorioFinanceiro(token, mes.de, mes.ate);
-  const { data: relatorioAno } = useRelatorioFinanceiro(token, ano.de, ano.ate);
+  const consultaMes = useRelatorioFinanceiro(token, mes.de, mes.ate);
+  const consultaAno = useRelatorioFinanceiro(token, ano.de, ano.ate);
 
   const todayStr = getLocalTodayString();
   const currentBrazilTime = getBrazilCurrentTimeString();
@@ -41,16 +57,18 @@ export function SupervisorDashboardTab({ appointments, services, employees }: Su
 
   const pendingAppointmentsCount = appointments.filter(a => isPendingAppointment(a.date, a.status, a.time)).length;
 
-  const maxServices = Math.max(...employees.map(e => e.completedServices), 1);
+  const consulta = revenueFilter === 'month' ? consultaMes : consultaAno;
+  const relatorioPeriodo = consulta.data;
+  const rotuloPeriodo = revenueFilter === 'month' ? 'no mês' : 'nos últimos 12 meses';
 
-  const topEmployee = useMemo(() => {
-    const melhor = [...(relatorioMes?.profissionais ?? [])].sort((a, b) => b.concluidos - a.concluidos)[0];
-    const emp = melhor && melhor.concluidos > 0 ? employees.find((e) => e.id === melhor.colaboradorId) : undefined;
-    return emp && melhor ? { ...emp, monthlyCount: melhor.concluidos } : null;
-  }, [relatorioMes, employees]);
-  const monthlyNoShows = relatorioMes?.totais.faltas ?? 0;
-  const monthlySemBaixa = relatorioMes?.totais.semBaixa ?? 0;
-  const totalRevenue = (revenueFilter === 'month' ? relatorioMes : relatorioAno)?.totais.faturamento ?? 0;
+  // Sem o relatório não há número: mostra traço (carregando ou falha), nunca zero
+  const numero = (valor: number | string) => (relatorioPeriodo ? valor : '—');
+  const produtividade = useMemo(() => produtividadeDaEquipe(employees, relatorioPeriodo?.profissionais ?? []), [employees, relatorioPeriodo]);
+  const topEmployee = produtividade[0]?.concluidos > 0 ? produtividade[0] : null;
+  const periodNoShows = relatorioPeriodo?.totais.faltas ?? 0;
+  const periodSemBaixa = relatorioPeriodo?.totais.semBaixa ?? 0;
+  const totalRevenue = relatorioPeriodo?.totais.faturamento ?? 0;
+  const maxServices = Math.max(...produtividade.map((e) => e.concluidos), 1);
 
   const { last7DaysData } = useMemo(() => {
     // Dias no fuso do negócio (meio-dia UTC evita trocar o dia), com o valor gravado de cada atendimento
@@ -68,68 +86,77 @@ export function SupervisorDashboardTab({ appointments, services, employees }: Su
   }, [appointments, services]);
 
   return (
-    <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="space-y-8">
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
-        <div className="bg-surface-container-lowest p-6 rounded-3xl border border-outline-variant/10 shadow-sm">
-          <p className="text-[11px] font-bold text-on-surface-variant uppercase tracking-widest mb-2">Total de Atendimentos</p>
-          <p className="text-4xl font-headline text-primary">{appointments.filter(a => a.status === 'completed').length}</p>
+    <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="space-y-6">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 className="text-xl font-headline text-primary">Resumo de Indicadores</h2>
+          <p className="text-xs text-on-surface-variant">Os números seguem o período escolhido; pendentes são os próximos agendamentos.</p>
         </div>
-        <div className="bg-surface-container-lowest p-6 rounded-3xl border border-outline-variant/10 shadow-sm flex flex-col justify-center overflow-hidden">
-          <div className="flex justify-between items-center mb-2 gap-2">
-            <p className="text-[11px] font-bold text-on-surface-variant uppercase tracking-widest">Faturamento</p>
-            <select 
-              value={revenueFilter}
-              onChange={(e) => setRevenueFilter(e.target.value as 'all' | 'month')}
-              className="bg-primary/10 text-primary hover:bg-primary/20 transition-colors text-[10px] uppercase tracking-widest font-bold rounded px-1.5 py-0.5 border-none outline-none cursor-pointer shrink-0"
-            >
-              <option value="month">Este mês</option>
-              <option value="all">Últimos 12 meses</option>
-            </select>
-          </div>
-          <div className="flex items-center gap-2 mt-1 w-full">
-            <p className="text-3xl font-headline text-primary font-bold truncate flex-1" title={new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(totalRevenue)}>
-            {new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(totalRevenue)}
-          </p>
-          <span className="material-symbols-outlined text-primary text-2xl shrink-0 opacity-80 hidden sm:block">payments</span>
+        <div className="flex items-center gap-2">
+          <label htmlFor="dashboard-periodo" className="text-[11px] font-bold uppercase tracking-widest text-on-surface-variant">Período</label>
+          <select
+            id="dashboard-periodo"
+            value={revenueFilter}
+            onChange={(e) => setRevenueFilter(e.target.value as 'all' | 'month')}
+            className="bg-surface-container-low border border-outline-variant/25 text-primary hover:bg-primary/10 transition-colors text-xs uppercase tracking-wider font-bold rounded-xl px-3 py-2 min-h-11 cursor-pointer"
+          >
+            <option value="month">Este mês</option>
+            <option value="all">Últimos 12 meses</option>
+          </select>
         </div>
       </div>
-        <div className="bg-surface-container-lowest p-6 rounded-3xl border border-outline-variant/10 shadow-sm">
+
+      {consulta.error ? (
+        <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-error/30 bg-error/5 p-4 text-sm text-on-surface">
+          <p>{isApiError(consulta.error) ? consulta.error.message : 'Não foi possível carregar os números do período.'}{relatorioPeriodo ? ' Os números abaixo podem estar desatualizados.' : ''}</p>
+          <button type="button" onClick={() => void consulta.refetch()} disabled={consulta.isFetching} className="min-h-11 px-4 rounded-xl border border-outline-variant/40 text-xs font-bold uppercase tracking-wider hover:bg-surface-container disabled:opacity-50">
+            {consulta.isFetching ? 'Tentando...' : 'Tentar de novo'}
+          </button>
+        </div>
+      ) : !relatorioPeriodo && <p role="status" className="text-xs text-on-surface-variant">Carregando os números do período...</p>}
+
+      <div className="grid grid-flow-dense grid-cols-2 lg:grid-cols-6 gap-3 sm:gap-6">
+        <div className="bg-surface-container-lowest p-4 sm:p-6 rounded-3xl border border-outline-variant/10 shadow-sm lg:col-span-2">
+          <p className="text-[11px] font-bold text-on-surface-variant uppercase tracking-widest mb-2">Atendimentos Concluídos ({rotuloPeriodo})</p>
+          <p className="text-3xl font-headline font-bold tabular-nums text-primary">{numero(relatorioPeriodo?.totais.concluidos ?? 0)}</p>
+        </div>
+        <div className="bg-surface-container-lowest p-4 sm:p-6 rounded-3xl border border-outline-variant/10 shadow-sm col-span-2 sm:col-span-1 lg:col-span-2 overflow-hidden">
+          <p className="text-[11px] font-bold text-on-surface-variant uppercase tracking-widest mb-2">Faturamento ({rotuloPeriodo})</p>
+          <div className="flex items-center gap-2 w-full">
+            <p className="text-3xl font-headline text-primary font-bold tabular-nums truncate flex-1" title={String(numero(formatarReais(totalRevenue)))}>
+            {numero(formatarReais(totalRevenue))}
+          </p>
+          <span className="material-symbols-outlined text-primary text-2xl shrink-0 opacity-80 hidden sm:block" aria-hidden="true">payments</span>
+        </div>
+      </div>
+        <div className="bg-surface-container-lowest p-4 sm:p-6 rounded-3xl border border-outline-variant/10 shadow-sm lg:col-span-2">
           <p className="text-[11px] font-bold text-on-surface-variant uppercase tracking-widest mb-2">Agendamentos Pendentes</p>
-          <p className="text-4xl font-headline text-primary">{pendingAppointmentsCount}</p>
+          <p className="text-3xl font-headline font-bold tabular-nums text-primary">{pendingAppointmentsCount}</p>
         </div>
-        <div className="bg-surface-container-lowest p-6 rounded-3xl border border-outline-variant/10 shadow-sm">
-          <p className="text-[11px] font-bold text-on-surface-variant uppercase tracking-widest mb-2">Média da Equipe</p>
-          <div className="flex items-center gap-2">
-            <p className="text-4xl font-headline text-primary">
-              {employees.length > 0 ? (employees.reduce((acc, emp) => acc + emp.rating, 0) / employees.length).toFixed(1) : '0.0'}
-            </p>
-            <span className="material-symbols-outlined text-primary star-active text-2xl">star</span>
-          </div>
-        </div>
-        <div className="bg-surface-container-lowest p-6 rounded-3xl border border-outline-variant/10 shadow-sm flex flex-col justify-center">
-          <p className="text-[11px] font-bold text-on-surface-variant uppercase tracking-widest mb-2">Destaque do Mês</p>
+        <div className="bg-surface-container-lowest p-4 sm:p-6 rounded-3xl border border-outline-variant/10 shadow-sm lg:col-span-3">
+          <p className="text-[11px] font-bold text-on-surface-variant uppercase tracking-widest mb-2">Destaque ({rotuloPeriodo})</p>
           {topEmployee ? (
-            <div className="flex items-center gap-3 mt-1">
-              <img src={topEmployee.avatar} alt={topEmployee.name} className="w-10 h-10 rounded-full object-cover border border-primary/20" />
+            <div className="flex items-center gap-3">
+              <Foto pessoa={topEmployee} borda="border-primary/20" />
               <div>
               <p className="text-sm font-bold text-primary leading-tight">{topEmployee.name?.split(' ')[0] || 'Desconhecido'}</p>
-                <p className="text-[11px] text-on-surface-variant font-medium">{topEmployee.monthlyCount} concluídos</p>
+                <p className="text-[11px] text-on-surface-variant font-medium">{topEmployee.concluidos} {topEmployee.concluidos === 1 ? 'concluído' : 'concluídos'}</p>
               </div>
             </div>
           ) : (
-            <p className="text-sm text-on-surface-variant italic mt-1">Sem dados no mês</p>
+            <p className="text-sm text-on-surface-variant">{relatorioPeriodo ? `Sem dados ${rotuloPeriodo}` : '—'}</p>
           )}
         </div>
-        <div className="bg-surface-container-lowest p-6 rounded-3xl border border-outline-variant/10 shadow-sm flex flex-col justify-center">
-          <p className="text-[11px] font-bold text-on-surface-variant uppercase tracking-widest mb-2">Faltas no Mês</p>
-          <div className="flex items-center gap-2 mt-1">
-            <p className="text-4xl font-headline text-error">{monthlyNoShows}</p>
-            <span className="material-symbols-outlined text-error text-2xl">event_busy</span>
+        <div className="lg:col-span-3 bg-surface-container-lowest p-4 sm:p-6 rounded-3xl border border-outline-variant/10 shadow-sm">
+          <p className="text-[11px] font-bold text-on-surface-variant uppercase tracking-widest mb-2">Faltas ({rotuloPeriodo})</p>
+          <div className="flex items-center gap-2">
+            <p className={`text-3xl font-headline font-bold tabular-nums ${periodNoShows > 0 ? 'text-error' : 'text-on-surface-variant'}`}>{numero(periodNoShows)}</p>
+            <span className={`material-symbols-outlined text-2xl ${periodNoShows > 0 ? 'text-error' : 'text-on-surface-variant/60'}`} aria-hidden="true">event_busy</span>
           </div>
           {/* Pendência da recepção, separada da falta confirmada: ainda dá para concluir ou marcar falta */}
-          {monthlySemBaixa > 0 && (
+          {periodSemBaixa > 0 && (
             <p className="text-[11px] text-amber-700 dark:text-amber-300 font-medium mt-1">
-              + {monthlySemBaixa} sem baixa (conclua ou marque falta na agenda)
+              + {periodSemBaixa} sem baixa {rotuloPeriodo} (conclua ou marque falta na agenda)
             </p>
           )}
         </div>
@@ -145,14 +172,15 @@ export function SupervisorDashboardTab({ appointments, services, employees }: Su
               </div>
               <div className="flex items-end justify-between h-48 gap-2">
                 {last7DaysData.days.map((day) => (
-                  <div key={day.dateStr} className="flex flex-col items-center flex-1 group">
+                  // Focável: no toque e no teclado não existe hover para ler o valor do dia
+                  <div key={day.dateStr} tabIndex={0} role="img" aria-label={`${day.label}: ${formatarReais(day.revenue)}`} className="flex flex-col items-center flex-1 group rounded-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary/50">
                     <div className="w-full flex justify-center items-end h-36 bg-surface-container-low/50 rounded-t-lg relative">
                       <div 
                         className="w-full bg-primary/80 hover:bg-primary transition-all rounded-t-lg relative"
                         style={{ height: `${(day.revenue / last7DaysData.maxRev) * 100}%` }}
                       >
-                        <div className="absolute -top-8 left-1/2 -translate-x-1/2 bg-surface-container-highest text-on-surface text-[11px] font-bold py-1 px-2 rounded opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none z-10 whitespace-nowrap shadow-md">
-                          {day.revenue.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}
+                        <div className="absolute -top-8 left-1/2 -translate-x-1/2 bg-surface-container-highest text-on-surface text-[11px] font-bold py-1 px-2 rounded opacity-0 group-hover:opacity-100 group-focus:opacity-100 transition-opacity pointer-events-none z-10 whitespace-nowrap shadow-md">
+                          {formatarReais(day.revenue)}
                         </div>
                       </div>
                     </div>
@@ -164,22 +192,22 @@ export function SupervisorDashboardTab({ appointments, services, employees }: Su
 
            {/* Produtividade Widget */}
            <div className="bg-surface-container-lowest p-8 rounded-3xl border border-outline-variant/10 shadow-sm h-fit">
-              <h3 className="text-lg font-headline text-primary mb-8 border-b border-outline-variant/20 pb-4">Produtividade da Equipe</h3>
+              <h3 className="text-lg font-headline text-primary mb-8 border-b border-outline-variant/20 pb-4">Produtividade da Equipe <span className="text-xs font-normal text-on-surface-variant">({rotuloPeriodo})</span></h3>
             <div className="space-y-8">
-              {employees.map(emp => (
+              {produtividade.map(emp => (
                 <div key={emp.id} className="flex flex-col xl:flex-row xl:items-center gap-4">
                   <div className="flex items-center gap-4 w-full xl:w-1/2">
-                    <img src={emp.avatar} alt={emp.name} className="w-10 h-10 rounded-full object-cover border border-outline-variant/30" />
+                    <Foto pessoa={emp} borda="border-outline-variant/30" />
                     <div>
-                      <p className="text-sm font-bold text-on-surface">{emp.name}</p>
+                      <p className="text-sm font-bold text-on-surface">{emp.name}{!emp.ativo && <span className="ml-1 text-[11px] font-normal text-on-surface-variant">(conta desativada)</span>}</p>
                     </div>
                   </div>
                   <div className="flex-grow w-full">
                     <div className="flex justify-between text-xs text-on-surface-variant mb-1">
-                      <span>{emp.completedServices} serviços</span>
+                      <span>{numero(emp.concluidos)} {emp.concluidos === 1 ? 'atendimento' : 'atendimentos'}</span>
                     </div>
                     <div className="h-2 w-full bg-surface-container-high rounded-full overflow-hidden">
-                      <div className="h-full bg-primary rounded-full transition-all duration-1000" style={{ width: `${(emp.completedServices / maxServices) * 100}%` }}></div>
+                      <div className="h-full bg-primary rounded-full transition-all duration-1000" style={{ width: `${(emp.concluidos / maxServices) * 100}%` }}></div>
                     </div>
                   </div>
                 </div>

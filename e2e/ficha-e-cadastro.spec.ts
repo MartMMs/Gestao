@@ -5,7 +5,8 @@ test.describe('Ficha no agendamento e cadastro de usuário', () => {
   test('Admin: erro do "Cadastrar" aparece por cima do formulário (antes ia para um toast escondido)', async ({ page }) => {
     await page.goto('/');
     await loginPelaTela(page, CONTAS.admin);
-    await page.getByRole('button', { name: /Equipe & Papéis/i }).click();
+    await page.getByRole('button', { name: /Acessar Módulo RH/i }).click();
+    await page.getByRole('button', { name: /Profissionais e Cargos/i }).click();
     await page.getByRole('button', { name: /Criar Usuário/i }).click();
     const dialogo = page.getByRole('dialog', { name: /Criar Usuário/i });
     // Nome curto: a API recusa (a tela só confere se está vazio)
@@ -14,7 +15,7 @@ test.describe('Ficha no agendamento e cadastro de usuário', () => {
     await dialogo.getByPlaceholder('Cargo (ex.: Massagista)').fill('Teste');
     await dialogo.getByRole('button', { name: 'Cadastrar' }).click();
 
-    const alerta = page.getByRole('alert').filter({ hasText: 'Informe o nome completo do colaborador.' });
+    const alerta = page.getByRole('alertdialog').filter({ hasText: 'Informe o nome completo do colaborador.' });
     await expect(alerta).toBeVisible();
     await expect(dialogo).toBeVisible();
     // Visível de fato: o centro do aviso não está coberto pelo fundo do modal
@@ -33,7 +34,7 @@ test.describe('Ficha no agendamento e cadastro de usuário', () => {
     try {
       await page.goto('/');
       await loginPelaTela(page, CONTAS.recepcao);
-      await page.getByRole('button', { name: /Agendar/i }).click();
+      await page.getByRole('button', { name: /Nova Reserva/i }).click();
       const modal = page.getByRole('dialog', { name: /Novo Agendamento/i });
       await modal.getByPlaceholder('Digite nome, telefone ou CPF').fill(nome);
       await modal.getByRole('button', { name: new RegExp(nome) }).first().click();

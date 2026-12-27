@@ -32,12 +32,25 @@ export const formatDuration = (minutes: number) => {
   return `${m}m`;
 };
 
-// Profissionais que atendem clientes (admins e supervisores não entram nas grades de atendimento)
-export const isTeamMember = (employee: { role: string }) => employee.role === 'collaborator';
+// Quem tem coluna na AGENDA de atendimento: só quem atende clientes (diferente da escala de trabalho, abaixo)
+export const atendeNaAgenda = (employee: { role: string }) => employee.role === 'collaborator';
+// Quem entra na escala: atendentes e supervisores. Admin (gestão) e recepção ficam fora da grade.
+export const participaDaEscala = (employee: { role: string }) => employee.role === 'collaborator' || employee.role === 'supervisor';
 
 // Senha provisória forte para novos colaboradores (mostrada uma única vez ao supervisor)
 export const gerarSenhaProvisoria = () => {
   const alfabeto = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789';
   const bytes = crypto.getRandomValues(new Uint8Array(12));
   return Array.from(bytes, (b) => alfabeto[b % alfabeto.length]).join('');
+};
+
+export const formatarReais = (valor: number) =>
+  (Number.isFinite(valor) ? valor : 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+
+/** "1.200", "1.200,50", "99,90" ou "99.90" em centavos. Outro formato: NaN (nunca adivinha: "1.200" já virou R$ 1,20) */
+export const lerCentavos = (texto: string) => {
+  const limpo = texto.replace(/R\$|\s/g, '');
+  const comMilhar = /^[1-9]\d{0,2}(\.\d{3})+(,\d{1,2})?$/.test(limpo);
+  if (!comMilhar && !/^\d+([.,]\d{1,2})?$/.test(limpo)) return NaN;
+  return Math.round(Number((comMilhar ? limpo.replace(/\./g, '') : limpo).replace(',', '.')) * 100);
 };

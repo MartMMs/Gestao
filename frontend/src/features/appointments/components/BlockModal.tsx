@@ -1,10 +1,11 @@
+import { formatarDataBR } from '@shared/datasBR';
+import { useFuncionamento } from '../../../config/funcionamento';
 import React, { useMemo, useState } from 'react';
 import { shiftDateString } from '../utils/appointmentCore';
-import { bloqueioDiaInteiro, horarioParaMinutos } from '@shared/agenda';
+import { bloqueioDiaInteiro, FOLGA_FIM, FOLGA_INICIO, horarioParaMinutos } from '@shared/agenda';
 import { motion } from 'motion/react';
 import { Appointment, Bloqueio, Employee } from '../../../types';
-import { SCHEDULE_CONFIG } from '../../../config/scheduleConfig';
-import { isTeamMember } from '../../../utils/formatters';
+import { atendeNaAgenda } from '../../../utils/formatters';
 import { confirmarSaida, useAlterado, useModal } from '../../../hooks/useModal';
 
 export interface BlockModalProps {
@@ -20,11 +21,10 @@ export interface BlockModalProps {
   setToastMessage: (msg: string | null) => void;
 }
 
-const START_TIME = `${String(SCHEDULE_CONFIG.START_HOUR).padStart(2, '0')}:00`;
-const END_TIME = `${String(SCHEDULE_CONFIG.END_HOUR).padStart(2, '0')}:00`;
 
 
 export function BlockModal({ receptionDate, initialTime, initialEmpId, employees, appointments = [], onClose, onAddBloqueio, onReassignAppointment, setErrorMessage, setToastMessage }: BlockModalProps) {
+  const funcionamento = useFuncionamento();
   const [blockDate, setBlockDate] = useState(receptionDate);
   const [bookTime, setBookTime] = useState(initialTime);
   const [blockEndTime, setBlockEndTime] = useState('');
@@ -36,7 +36,7 @@ export function BlockModal({ receptionDate, initialTime, initialEmpId, employees
   const [blockPreset, setBlockPreset] = useState<'custom' | 'folga' | 'ferias15' | 'ferias30'>('custom');
   const alterado = useAlterado(true, [blockDate, bookTime, blockEndTime, bookEmp, blockReason, isFolga, reassignToId, blockPreset]);
   // X, clique fora e Esc: não fecham durante o envio e perguntam se algo foi preenchido
-  const fechar = () => { if (!isSaving && confirmarSaida(alterado)) onClose(); };
+  const fechar = () => { if (!isSaving) confirmarSaida(alterado, () => onClose()); };
   useModal(true, fechar);
 
   const dayOfWeek = useMemo(() => new Date(`${blockDate}T12:00:00`).getDay(), [blockDate]);
@@ -47,24 +47,24 @@ export function BlockModal({ receptionDate, initialTime, initialEmpId, employees
 
   const suggestedEmployees = useMemo(() => {
     const candidates = employees.filter((emp) => {
-      if (emp.id === bookEmp || !isTeamMember(emp)) return false;
+      if (emp.id === bookEmp || !atendeNaAgenda(emp)) return false;
       if (emp.diasTrabalho && !emp.diasTrabalho.split(',').includes(String(dayOfWeek))) return false;
       return true;
     });
 
     return candidates.sort((a, b) => {
-      const aOnFolga = (a.bloqueios || []).some((bloq) => bloq.data === blockDate && bloqueioDiaInteiro(bloq));
-      const bOnFolga = (b.bloqueios || []).some((bloq) => bloq.data === blockDate && bloqueioDiaInteiro(bloq));
+      const aOnFolga = (a.bloqueios || []).some((bloq) => bloq.data === blockDate && bloqueioDiaInteiro(bloq, funcionamento));
+      const bOnFolga = (b.bloqueios || []).some((bloq) => bloq.data === blockDate && bloqueioDiaInteiro(bloq, funcionamento));
       if (aOnFolga !== bOnFolga) return aOnFolga ? 1 : -1;
 
       const aLoad = appointments.filter((app) => app.assignedEmployeeId === a.id && app.date === blockDate && app.status === 'scheduled').length;
       const bLoad = appointments.filter((app) => app.assignedEmployeeId === b.id && app.date === blockDate && app.status === 'scheduled').length;
       return aLoad - bLoad;
     });
-  }, [appointments, blockDate, bookEmp, dayOfWeek, employees]);
+  }, [appointments, blockDate, bookEmp, dayOfWeek, employees, funcionamento]);
 
-  const effectiveStart = isFolga ? START_TIME : bookTime;
-  const effectiveEnd = isFolga ? END_TIME : blockEndTime;
+  const effectiveStart = isFolga ? FOLGA_INICIO : bookTime;
+  const effectiveEnd = isFolga ? FOLGA_FIM : blockEndTime;
   const effectiveReason = isFolga ? 'Folga' : blockReason;
 
   const getPresetDays = () => {
@@ -155,7 +155,7 @@ export function BlockModal({ receptionDate, initialTime, initialEmpId, employees
   };
 
   return (
-    <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
+    <div className="fixed inset-0 bg-black/65 backdrop-blur-[2px] flex items-center justify-center z-50 p-4">
       <motion.div role="dialog" aria-modal="true" aria-label="Bloquear Agenda" initial={{ opacity: 0, scale: 0.9 }} animate={{ opacity: 1, scale: 1 }} className="bg-surface-container-lowest p-8 rounded-3xl shadow-xl max-w-sm w-full border border-outline-variant/20">
         <div className="flex justify-between items-center mb-6">
           <h2 className="text-2xl font-headline text-error">Bloquear Agenda</h2>
@@ -163,14 +163,14 @@ export function BlockModal({ receptionDate, initialTime, initialEmpId, employees
         </div>
         <form onSubmit={handleBlockSubmit} className="space-y-4">
           <div>
-            <label className="block text-[11px] font-bold text-on-surface-variant tracking-[0.15em] uppercase mb-2">
+            <label htmlFor="bloqueio-1" className="block text-[11px] font-bold text-on-surface-variant tracking-[0.15em] uppercase mb-2">
               {blockPreset === 'custom' || blockPreset === 'folga' ? 'Data do Bloqueio' : 'Data de Início'}
             </label>
-            <input required type="date" value={blockDate} onChange={e => setBlockDate(e.target.value)} className="w-full bg-surface-container-low border border-outline-variant/20 rounded-xl p-3 text-sm text-on-surface font-bold focus:ring-1 focus:ring-primary" />
+            <input id="bloqueio-1" required type="date" value={blockDate} onChange={e => setBlockDate(e.target.value)} className="w-full bg-surface-container-low border border-outline-variant/20 rounded-xl p-3 text-sm text-on-surface font-bold focus:ring-1 focus:ring-primary" />
           </div>
           <div>
-            <label className="block text-[11px] font-bold text-on-surface-variant tracking-[0.15em] uppercase mb-2">Tipo de Bloqueio</label>
-            <select
+            <label htmlFor="bloqueio-2" className="block text-[11px] font-bold text-on-surface-variant tracking-[0.15em] uppercase mb-2">Tipo de Bloqueio</label>
+            <select id="bloqueio-2"
               value={blockPreset}
               onChange={(e) => {
                 const nextPreset = e.target.value as typeof blockPreset;
@@ -191,17 +191,17 @@ export function BlockModal({ receptionDate, initialTime, initialEmpId, employees
               <p className="text-xs font-bold text-primary">
                 {blockPreset === 'ferias15' ? (
                   <>
-                    📅 <span className="font-bold">{blockDate}</span> até{' '}
+                    <span className="font-bold">{formatarDataBR(blockDate)}</span> até{' '}
                     <span className="font-bold">
-                      {shiftDateString(blockDate, 14)}
+                      {formatarDataBR(shiftDateString(blockDate, 14))}
                     </span>{' '}
                     (15 dias)
                   </>
                 ) : (
                   <>
-                    📅 <span className="font-bold">{blockDate}</span> até{' '}
+                    <span className="font-bold">{formatarDataBR(blockDate)}</span> até{' '}
                     <span className="font-bold">
-                      {shiftDateString(blockDate, 29)}
+                      {formatarDataBR(shiftDateString(blockDate, 29))}
                     </span>{' '}
                     (30 dias)
                   </>
@@ -209,9 +209,9 @@ export function BlockModal({ receptionDate, initialTime, initialEmpId, employees
               </p>
             </div>
           )}
-          <div className="grid grid-cols-2 gap-4"><div><label className="block text-[11px] font-bold text-on-surface-variant tracking-[0.15em] uppercase mb-2">Início</label><input required type="time" min={START_TIME} max={END_TIME} value={effectiveStart} onChange={e => setBookTime(e.target.value)} disabled={isFolga || blockPreset !== 'custom'} className={`w-full bg-surface-container-low border border-outline-variant/20 rounded-xl p-3 focus:ring-1 focus:ring-primary text-sm ${(isFolga || blockPreset !== 'custom') ? 'opacity-50 cursor-not-allowed' : ''}`} /></div><div><label className="block text-[11px] font-bold text-on-surface-variant tracking-[0.15em] uppercase mb-2">Fim</label><input required type="time" min={bookTime || START_TIME} max={END_TIME} value={effectiveEnd} onChange={e => setBlockEndTime(e.target.value)} disabled={isFolga || blockPreset !== 'custom'} className={`w-full bg-surface-container-low border border-outline-variant/20 rounded-xl p-3 focus:ring-1 focus:ring-primary text-sm ${(isFolga || blockPreset !== 'custom') ? 'opacity-50 cursor-not-allowed' : ''}`} /></div></div>
-          <div><label className="block text-[11px] font-bold text-on-surface-variant tracking-[0.15em] uppercase mb-2">Profissional</label><select required value={bookEmp} onChange={e => setBookEmp(e.target.value)} className="w-full bg-surface-container-low border border-outline-variant/20 rounded-xl p-3 text-sm">{employees.map(e => <option key={e.id} value={e.id}>{e.name}</option>)}</select></div>
-          <div><label className="block text-[11px] font-bold text-on-surface-variant tracking-[0.15em] uppercase mb-2">Motivo</label><input required type="text" value={effectiveReason} onChange={e => setBlockReason(e.target.value)} disabled={isFolga || blockPreset !== 'custom'} className={`w-full bg-surface-container-low border border-outline-variant/20 rounded-xl p-3 focus:ring-1 focus:ring-primary text-sm ${(isFolga || blockPreset !== 'custom') ? 'opacity-50 cursor-not-allowed' : ''}`} placeholder="Ex: Pausa, Almoço..." /></div>
+          <div className="grid grid-cols-2 gap-4"><div><label htmlFor="bloqueio-3" className="block text-[11px] font-bold text-on-surface-variant tracking-[0.15em] uppercase mb-2">Início</label><input id="bloqueio-3" required type="time" min={funcionamento.abertura} max={funcionamento.fechamento} value={effectiveStart} onChange={e => setBookTime(e.target.value)} disabled={isFolga || blockPreset !== 'custom'} className={`w-full bg-surface-container-low border border-outline-variant/20 rounded-xl p-3 focus:ring-1 focus:ring-primary text-sm ${(isFolga || blockPreset !== 'custom') ? 'opacity-50 cursor-not-allowed' : ''}`} /></div><div><label htmlFor="bloqueio-4" className="block text-[11px] font-bold text-on-surface-variant tracking-[0.15em] uppercase mb-2">Fim</label><input id="bloqueio-4" required type="time" min={bookTime || funcionamento.abertura} max={funcionamento.fechamento} value={effectiveEnd} onChange={e => setBlockEndTime(e.target.value)} disabled={isFolga || blockPreset !== 'custom'} className={`w-full bg-surface-container-low border border-outline-variant/20 rounded-xl p-3 focus:ring-1 focus:ring-primary text-sm ${(isFolga || blockPreset !== 'custom') ? 'opacity-50 cursor-not-allowed' : ''}`} /></div></div>
+          <div><label htmlFor="bloqueio-5" className="block text-[11px] font-bold text-on-surface-variant tracking-[0.15em] uppercase mb-2">Profissional</label><select id="bloqueio-5" required value={bookEmp} onChange={e => setBookEmp(e.target.value)} className="w-full bg-surface-container-low border border-outline-variant/20 rounded-xl p-3 text-sm">{employees.map(e => <option key={e.id} value={e.id}>{e.name}</option>)}</select></div>
+          <div><label htmlFor="bloqueio-6" className="block text-[11px] font-bold text-on-surface-variant tracking-[0.15em] uppercase mb-2">Motivo</label><input id="bloqueio-6" required type="text" value={effectiveReason} onChange={e => setBlockReason(e.target.value)} disabled={isFolga || blockPreset !== 'custom'} className={`w-full bg-surface-container-low border border-outline-variant/20 rounded-xl p-3 focus:ring-1 focus:ring-primary text-sm ${(isFolga || blockPreset !== 'custom') ? 'opacity-50 cursor-not-allowed' : ''}`} placeholder="Ex: Pausa, Almoço..." /></div>
 
           {isFolga && pendingAppointments.length > 0 && (
             <div className="rounded-xl border border-error/30 bg-error/10 p-3 space-y-2">
@@ -236,7 +236,7 @@ export function BlockModal({ receptionDate, initialTime, initialEmpId, employees
                     <option value="">Selecione para transferir...</option>
                     {suggestedEmployees.map((emp) => {
                       const load = appointments.filter((app) => app.assignedEmployeeId === emp.id && app.date === blockDate && app.status === 'scheduled').length;
-                      const onFolga = (emp.bloqueios || []).some((b) => b.data === blockDate && bloqueioDiaInteiro(b));
+                      const onFolga = (emp.bloqueios || []).some((b) => b.data === blockDate && bloqueioDiaInteiro(b, funcionamento));
                       return <option key={emp.id} value={emp.id}>{emp.name}{onFolga ? ' - Folga' : ''} ({load} no dia)</option>;
                     })}
                   </select>

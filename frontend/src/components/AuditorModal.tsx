@@ -22,7 +22,7 @@ export function AuditorModal({ open, alerts, onClose, onResolve }: AuditorModalP
 
   return (
     <div
-      className="fixed inset-0 z-[150] bg-black/60 backdrop-blur-sm flex items-center justify-center p-4"
+      className="fixed inset-0 z-[150] bg-black/65 backdrop-blur-[2px] flex items-center justify-center p-4"
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
@@ -54,7 +54,7 @@ export function AuditorModal({ open, alerts, onClose, onResolve }: AuditorModalP
           {alerts.length === 0 ? (
             <div className="flex flex-col items-center justify-center py-10 text-center">
               <span className="material-symbols-outlined text-6xl text-emerald-500/50 mb-4">check_circle</span>
-              <h3 className="text-lg font-headline text-emerald-600 mb-2">Escala em Conformidade</h3>
+              <h3 className="text-lg font-headline text-emerald-700 dark:text-emerald-400 mb-2">Escala em Conformidade</h3>
               <p className="text-sm text-on-surface-variant max-w-xs">Nenhuma infração trabalhista detectada. Sua equipe está operando dentro dos limites legais.</p>
             </div>
           ) : (
@@ -63,7 +63,7 @@ export function AuditorModal({ open, alerts, onClose, onResolve }: AuditorModalP
                 <div key={alerta.id} className="bg-error/5 border border-error/20 rounded-2xl p-4">
                   <div className="flex justify-between items-start mb-2">
                     <h4 className="text-sm font-bold text-on-surface">{alerta.nome}</h4>
-                    <span className="bg-error text-white text-[10px] font-bold uppercase tracking-widest px-2 py-0.5 rounded-md shadow-sm">Urgente</span>
+                    <span className="bg-error text-white text-[11px] font-bold uppercase tracking-widest px-2 py-0.5 rounded-md shadow-sm">Urgente</span>
                   </div>
                   <ul className="space-y-2 mt-3">
                     {alerta.resumo.map((msg, idx) => (

@@ -1,6 +1,7 @@
 // Cadastro de cliente (manual e importação por planilha): limpeza e validação compartilhadas. A API é quem decide;
 // o frontend usa as mesmas regras só para avisar antes.
 import { MENSAGEM_CPF_INVALIDO, MENSAGEM_TELEFONE_INVALIDO, apenasDigitos, cpfValido, normalizarNome, normalizarTelefone, telefoneValido } from './validadores';
+import { diaISODe } from './datasBR';
 
 export const LIMITE_NOME_CLIENTE = 120;
 export const LIMITE_EMAIL = 120;
@@ -34,7 +35,7 @@ export const erroNomeCliente = (nome: string): string | null => {
 export const emailValido = (email: unknown) => typeof email === 'string' && email.length <= LIMITE_EMAIL && EMAIL_REGEX.test(email);
 
 export type DadosCliente = { nome: string; telefone: string | null; cpf: string | null; email: string | null };
-export type ErroCampo = { campo: keyof DadosCliente; mensagem: string };
+export type ErroCampo = { campo: keyof DadosCliente | 'dataNascimento'; mensagem: string };
 
 // Limpa e valida um cliente. Telefone, CPF e e-mail são opcionais; vazio vira null
 export const lerCliente = (entrada: Record<string, unknown>): { dados: DadosCliente; erros: ErroCampo[] } => {
@@ -49,6 +50,7 @@ export const lerCliente = (entrada: Record<string, unknown>): { dados: DadosClie
   if (telefone && !telefoneValido(telefone)) erros.push({ campo: 'telefone', mensagem: MENSAGEM_TELEFONE_INVALIDO });
   if (cpf && !cpfValido(cpf)) erros.push({ campo: 'cpf', mensagem: MENSAGEM_CPF_INVALIDO });
   if (email && !emailValido(email)) erros.push({ campo: 'email', mensagem: MENSAGEM_EMAIL_INVALIDO });
+  if ('erro' in lerDataNascimento(entrada.dataNascimento)) erros.push({ campo: 'dataNascimento', mensagem: MENSAGEM_NASCIMENTO_INVALIDO });
 
   return {
     dados: { nome, telefone: telefone ? normalizarTelefone(telefone) : null, cpf: cpf ? apenasDigitos(cpf) : null, email: email || null },
@@ -98,4 +100,17 @@ export const validarImportacao = (
   });
 
   return { validos, erros, ignoradas };
+};
+
+export const MENSAGEM_NASCIMENTO_INVALIDO = 'Data de nascimento inválida.';
+/** "AAAA-MM-DD" (input date) -> { valor: Date em UTC }; vazio/null -> { valor: null } (apaga); undefined -> { valor: undefined } (não mexe) */
+export const lerDataNascimento = (entrada: unknown): { valor: Date | null | undefined } | { erro: string } => {
+  if (entrada === undefined) return { valor: undefined };
+  if (entrada === null || entrada === '') return { valor: null };
+  const m = typeof entrada === 'string' ? /^(\d{4})-(\d{2})-(\d{2})$/.exec(entrada) : null;
+  if (!m) return { erro: MENSAGEM_NASCIMENTO_INVALIDO };
+  const data = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3]));
+  // 31/02 vira 03/03 no Date: confere se o dia continua o mesmo; nem futura (dia de Brasília) nem antes de 1900
+  if (data.getUTCDate() !== +m[3] || data.getUTCMonth() !== +m[2] - 1 || +m[1] < 1900 || entrada > diaISODe(new Date())) return { erro: MENSAGEM_NASCIMENTO_INVALIDO };
+  return { valor: data };
 };

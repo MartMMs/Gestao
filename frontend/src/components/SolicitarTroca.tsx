@@ -2,7 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { motion } from 'motion/react';
 import { Appointment } from '../types';
 import { getLocalTodayString } from '../features/appointments/utils/appointmentCore';
-import { MENSAGEM_SAIDA, useModal } from '../hooks/useModal';
+import { confirmarSaida, useModal } from '../hooks/useModal';
 
 // Mesmo limite do servidor (escalaRoutes)
 const LIMITE_MOTIVO = 500;
@@ -106,12 +106,11 @@ export function SolicitarTroca({
   const fecharComConfirmacao = () => {
     if (isSubmitting) return;
     const temConteudo = Boolean(dataOriginal || dataSolicitada || motivo.trim());
-    if (temConteudo && !window.confirm(MENSAGEM_SAIDA)) return;
-    resetAndClose();
+    confirmarSaida(temConteudo, resetAndClose);
   };
 
   return (
-    <div className="fixed inset-0 bg-black/55 backdrop-blur-sm z-[90] p-4 flex items-center justify-center" onMouseDown={(event) => { if (event.target === event.currentTarget) fecharComConfirmacao(); }}>
+    <div className="fixed inset-0 bg-black/65 backdrop-blur-[2px] z-[90] p-4 flex items-center justify-center" onMouseDown={(event) => { if (event.target === event.currentTarget) fecharComConfirmacao(); }}>
       <motion.div
         role="dialog"
         aria-modal="true"

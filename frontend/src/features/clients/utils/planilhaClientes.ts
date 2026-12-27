@@ -1,3 +1,6 @@
+import { diaISODe, formatarDataBR } from '@shared/datasBR';
+import { montarCsv } from '@shared/csv';
+import { baixarArquivo } from '../../../utils/baixarArquivo';
 import { normalizarTexto } from '@shared/validadores';
 import { MAX_LINHAS_IMPORTACAO } from '@shared/clientes';
 
@@ -124,3 +127,12 @@ const lerXlsxNoWorker = (conteudo: ArrayBuffer) => new Promise<unknown[][]>((res
   worker.onerror = () => { encerrar(); rejeitar(new Error(ERRO_XLSX)); };
   worker.postMessage(conteudo, [conteudo]);
 });
+
+// Exporta a lista visível (já mascarada pelo servidor conforme o papel)
+export type ClienteExportado = LinhaCliente & { dataNascimento?: string | null };
+export const clientesParaCsv = (clientes: ClienteExportado[]) => montarCsv([
+  ['Nome', 'Telefone', 'CPF', 'E-mail', 'Data de nascimento'],
+  ...clientes.map((c) => [c.nome, c.telefone, c.cpf, c.email, c.dataNascimento ? formatarDataBR(c.dataNascimento.slice(0, 10)) : '']),
+]);
+
+export const baixarClientesCsv = (clientes: ClienteExportado[]) => baixarArquivo(`clientes-${diaISODe(new Date())}.csv`, clientesParaCsv(clientes));
