@@ -1,5 +1,18 @@
 # Histórico de alterações
 
+## 30/12/2026 — Nova jornada, cadastro com nascimento e registro da ficha
+
+- **Escala (EC 141/2026):** o limite da semana passa a seguir a data: 44h até 15/12/2026, 42h até 15/12/2027 e 40h depois. Desde 16/12/2026, semana com mais de 5 dias de trabalho gera alerta de "menos de 2 folgas", e "Propor folgas na grade" sugere a segunda. A sugestão só usa dias de hoje em diante, porque o servidor não altera dia que já passou.
+- **6x1:** aceita duas folgas por semana (antes recusava a segunda) e recusa a terceira. Quem já está cadastrado como 6x1 continua assim e passa a mostrar o alerta.
+- **Cadastro novo:** começa em 5x2, com folga no sábado e no domingo, e os "Dias de trabalho" já vêm de segunda a sexta. Para atender no sábado, troque a folga na Grade de Escalas.
+- **Totem segue a escala inteira:** não oferece mais horário de quem está de folga pelo contrato (sábado e domingo no 5x2, domingo no 6x1, feriado) nem fora do horário de trabalho do cadastro. Antes só respeitava o dia mudado à mão. **Antes de publicar, confira a Grade de Escalas de quem atende no fim de semana e em feriado: sem um dia marcado como trabalho, o totem não oferece essa pessoa.** A agenda da equipe continua aceitando e avisa. No modo solo, valem o horário de funcionamento e os bloqueios.
+- **Contrato antigo de 44h:** dá para editar o resto do cadastro sem mexer na carga; a tela avisa que está acima do limite.
+- **RH:** a tela não diz mais "dentro da CLT". Diz o que foi conferido e que isso não substitui contador, advogado ou convenção coletiva.
+- **Clientes:** o cadastro com data de nascimento era recusado com "Data de nascimento inválida". Corrigido.
+- **Ficha de saúde:** cada abertura fica registrada em "Acessos ao histórico e à ficha de clientes", como a Política de Privacidade promete. Conta uma vez por abertura, mesmo com a agenda mudando ao fundo. A agenda e a lista de clientes, que mostram observações, entram uma vez por dia para cada pessoa.
+- **Pacotes:** `axios`, `effect` e `deepmerge-ts` atualizados (`npm audit --omit=dev` sem pendências). Os dois últimos ficam em `overrides` do `package.json` até o Prisma 6 trazer a correção.
+- **Página `/kore`:** saíram as promessas que o sistema não cumpria (verificação anti-robô, bloqueio automático de faltosos, "usa tudo", "sem letra miúda" e comissões só no Pro).
+
 ## 27/12/2026 — Publicação e backup deste PC
 
 - **`scripts/apresentacao.sh`:** a API publicada só aceita conexão deste PC (antes respondia pela rede local, sem HTTPS). Se a API, a tela ou o túnel cair, o script encerra os outros com erro, para o systemd subir tudo de novo.

@@ -37,6 +37,8 @@ export const responderErro = (res: Response, error: unknown, mensagemPadrao: str
   const tipo = (error as { type?: string })?.type;
   if (tipo === 'entity.parse.failed') return res.status(400).json({ erro: 'Dados enviados em formato inválido.' });
   if (tipo === 'entity.too.large') return res.status(413).json({ erro: 'Dados enviados excedem o tamanho permitido.' });
+  // Byte nulo num id ou texto (%00): o PostgreSQL não guarda e recusa a consulta
+  if (/invalid byte sequence for encoding/.test(String((error as { message?: string })?.message))) return res.status(400).json({ erro: 'Dados enviados em formato inválido.' });
   const codigo = (error as { code?: string })?.code;
   if (codigo === 'P2025') return res.status(404).json({ erro: 'Registro não encontrado.' });
   // Índice único: outro pedido igual gravou entre a checagem e o insert (a rota dá a mensagem específica quando sabe)

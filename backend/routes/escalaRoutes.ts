@@ -8,12 +8,13 @@ import { HttpError, responderErro, type Notificar } from '../lib/http';
 import { transacaoComTravas, travarAgenda, travarChave } from '../lib/transacao';
 import { dataValida, horarioParaMinutos, partesNoFuso, TURNO_PADRAO, TURNO_REGEX } from '../../shared/agenda';
 import { agendamentosDoDia } from '../services/agendaService';
-import { aplicarAjusteEscala, folgaAcimaDoLimite, gerarEscalaComRegras, limiteFolgasPorSemana, mensagemFolgaAcimaDoLimite, segundaDaSemana, type TipoEscala as TipoContrato } from '../../shared/escala';
+import { folgaAcimaDoLimite, limiteFolgasPorSemana, mensagemFolgaAcimaDoLimite, segundaDaSemana, type AjusteEscala, type TipoEscala as TipoContrato } from '../../shared/escala';
 import { analisarConformidadeCLT } from '../../shared/clt';
 import { MOTIVOS_AUSENCIA } from '../../shared/escala';
 import { registrarAuditoria } from '../lib/auditoria';
 import { montarMinhaEscala } from '../services/minhaEscalaService';
 import { planejarMesGerado } from '../services/gerarMesService';
+import { CAMPOS_CONTRATO, contratoDaTela, contratoDe, malhaDoContrato, malhaEfetiva, TIPOS_CONTRATO, type Contrato } from '../services/escalaService';
 
 type TipoEscala = 'trabalho' | 'folga' | 'fds';
 type DiaEscala = { tipo: TipoEscala; turno: string | null; descricao: string | null };
@@ -76,32 +77,6 @@ const gravarDiaValidado = async (tx: Prisma.TransactionClient, colaboradorId: st
   return gravarDia(tx, colaboradorId, data, dia);
 };
 
-const TIPOS_CONTRATO: TipoContrato[] = ['6x1', '5x2', '5x1', '12x36', 'rotativo'];
-
-type Contrato = { id: string; tipoEscala: string | null; folgasDomingoNoMes: number | null; turnoPadrao: string | null };
-
-// Tipo de contrato desconhecido não vira 6x1 em silêncio: sem contrato válido não há o que analisar
-const contratoDe = async (tx: Prisma.TransactionClient, colaboradorId: string): Promise<Contrato | null> => {
-  const c = await tx.colaborador.findUnique({ where: { id: colaboradorId }, select: { id: true, tipoEscala: true, folgasDomingoNoMes: true, turnoPadrao: true } });
-  return c && TIPOS_CONTRATO.includes(c.tipoEscala as TipoContrato) ? c : null;
-};
-
-// Escala efetiva (contrato + ajustes salvos) de `de` a `ate`, a mesma da tela. Gerada desde o dia 1 do mês anterior a
-// `de` e recortada: as folgas de domingo de cada mês saem iguais às da tela daquele mês
-const malhaEfetiva = async (tx: Prisma.TransactionClient, c: Contrato, de: string, ate: string) => {
-  const [ano, mes] = de.split('-').map(Number);
-  const inicioGeracao = new Date(Date.UTC(ano, mes - 2, 1)).toISOString().slice(0, 10);
-  const totalDias = Math.round((Date.parse(ate) - Date.parse(inicioGeracao)) / 86_400_000) + 1;
-  const ajustes = new Map(
-    (await tx.escalaOverride.findMany({ where: { colaboradorId: c.id, data: { gte: de, lte: ate } } })).map((o) => [o.data, o]),
-  );
-  return gerarEscalaComRegras(
-    { tipo: c.tipoEscala as TipoContrato, dataInicio: inicioGeracao },
-    totalDias,
-    { folgasDomingoNoMes: c.folgasDomingoNoMes ?? 2, turnoPadrao: c.turnoPadrao },
-  ).filter((dia) => dia.data >= de).map((dia) => aplicarAjusteEscala(dia, ajustes.get(dia.data)));
-};
-
 const somarDias = (data: string, dias: number) => new Date(Date.parse(`${data}T12:00:00Z`) + dias * 86_400_000).toISOString().slice(0, 10);
 
 // Escala do mês do profissional analisada com as mesmas regras de CLT da tela, incluindo a última semana do mês
@@ -124,8 +99,8 @@ const semanasDe = async (tx: Prisma.TransactionClient, c: Contrato, datas: strin
 };
 
 /**
- * Regra do 6x1 (uma folga por semana, shared/escala.ts folgaAcimaDoLimite): lida ANTES das gravações e conferida
- * DEPOIS de todas (uma troca no meio fica com duas folgas por um instante).
+ * Teto de folgas do 6x1 na semana (shared/escala.ts folgaAcimaDoLimite): lido ANTES das gravações e conferido
+ * DEPOIS de todas (uma troca no meio fica com uma folga a mais por um instante).
  */
 const vigiarFolgasDaSemana = async (tx: Prisma.TransactionClient, colaboradorId: string, datas: string[]) => {
   const c = await contratoDe(tx, colaboradorId);
@@ -165,14 +140,14 @@ export function createEscalaRouter(notificar: Notificar) {
 
       const profissionais = await prisma.colaborador.findMany({
         where: { ativo: true, papel: { in: PAPEIS_ATENDIMENTO } },
-        select: { id: true, tipoEscala: true, folgasDomingoNoMes: true, turnoPadrao: true },
+        select: CAMPOS_CONTRATO,
       });
 
       const overrides = await prisma.escalaOverride.findMany({
         where: { data: { gte: de, lte: ate }, colaboradorId: { in: profissionais.map((p) => p.id) } },
         select: { colaboradorId: true, data: true, tipo: true, turno: true },
       });
-      const overridesPorColab = new Map<string, Map<string, { tipo: TipoEscala; turno: string | null }>>();
+      const overridesPorColab = new Map<string, Map<string, AjusteEscala>>();
       for (const o of overrides) {
         let mapa = overridesPorColab.get(o.colaboradorId);
         if (!mapa) {
@@ -182,24 +157,9 @@ export function createEscalaRouter(notificar: Notificar) {
         mapa.set(o.data, { tipo: normalizarTipo(o.tipo), turno: o.turno });
       }
 
-      const inicioGeracao = new Date(Date.UTC(ano, mes - 2, 1)).toISOString().slice(0, 10);
-      const totalDias = Math.round((Date.parse(ate) - Date.parse(inicioGeracao)) / 86_400_000) + 1;
-
       const resultado: Array<{ colaboradorId: string; data: string; tipo: 'trabalho' | 'folga'; turno: string | null }> = [];
       for (const prof of profissionais) {
-        const ajustes = overridesPorColab.get(prof.id);
-        const tipoContrato: TipoContrato = TIPOS_CONTRATO.includes(prof.tipoEscala as TipoContrato)
-          ? (prof.tipoEscala as TipoContrato)
-          : '6x1';
-        const dias = gerarEscalaComRegras(
-          { tipo: tipoContrato, dataInicio: inicioGeracao },
-          totalDias,
-          { folgasDomingoNoMes: prof.folgasDomingoNoMes ?? 2, turnoPadrao: prof.turnoPadrao },
-        ).filter((d) => d.data >= de && d.data <= ate);
-
-        for (const dia of dias) {
-          const ajuste = ajustes?.get(dia.data);
-          const efetivo = aplicarAjusteEscala(dia, ajuste ? { tipo: ajuste.tipo as TipoEscala, turno: ajuste.turno ?? undefined } : undefined);
+        for (const efetivo of malhaDoContrato(contratoDaTela(prof), de, ate, overridesPorColab.get(prof.id) ?? new Map())) {
           const tipoOperacional: 'trabalho' | 'folga' = efetivo.tipo === 'trabalho' ? 'trabalho' : 'folga';
           resultado.push({
             colaboradorId: prof.id,

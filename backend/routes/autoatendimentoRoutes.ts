@@ -22,6 +22,7 @@ import {
   mensagemIndisponibilidadeEscala, mensagemForaDoTurno,
   verificarCLTInterjornadaEmMemoria,
 } from '../services/agendaService';
+import { diaNoTotem } from '../services/escalaService';
 import { HttpError, ServicoIndisponivelError, responderErro, ipDoCliente } from '../lib/http';
 import { redactSensitiveData } from '../../shared/redact';
 import {
@@ -303,10 +304,11 @@ export function createAutoatendimentoRouter(eventos: Eventos) {
         agendamentosPorColab.set(ag.colaboradorId, lista);
       }
 
-      const indisponivelNaEscala = new Set(escalas.filter((e) => mensagemIndisponibilidadeEscala(e)).map((e) => e.colaboradorId));
       const empresa = await getEmpresaConfig();
+      const ajustes = new Map(escalas.map((e) => [e.colaboradorId, e]));
+      const diaDaEscala = new Map(colaboradores.map((c) => [c.id, diaNoTotem(c, data, ajustes.get(c.id), Boolean(empresa.modoSolo))]));
       const checarHabilidade = habilidadeBarra(empresa.exigenciaHabilidades, 'totem');
-      const elegiveis = colaboradores.filter((c) => !indisponivelNaEscala.has(c.id) && !erroElegibilidade(c, servicos, { checarHabilidade }));
+      const elegiveis = colaboradores.filter((c) => !mensagemIndisponibilidadeEscala(diaDaEscala.get(c.id) ?? null) && !erroElegibilidade(c, servicos, { checarHabilidade }));
       const agora = new Date();
       const funcionamento = lerFuncionamento(empresa);
       const horarioDoDia = funcionamentoNaData(funcionamento, data);
@@ -338,7 +340,7 @@ export function createAutoatendimentoRouter(eventos: Eventos) {
           const bloqueado = colab.bloqueios.some((b) =>
             intervalosSobrepoem(inicio, fim, horarioParaMinutos(b.horaInicio), horarioParaMinutos(b.horaFim)));
           if (bloqueado) continue;
-          if (mensagemForaDoTurno(escalas.find((e) => e.colaboradorId === colab.id) ?? null, inicio, fim)) continue;
+          if (mensagemForaDoTurno(diaDaEscala.get(colab.id) ?? null, inicio, fim)) continue;
           if (agendamentos.some((ag) => ag.colaboradorId === colab.id && intervalosSobrepoem(inicio, fim, ag.inicioMin, ag.fimMin))) continue;
           if (await existeTrava(blocos.map((t) => chaveTravaProfissional(data, t, colab.id)))) continue;
           // Mesma regra de CLT usada na reserva: evita oferecer horário que seria recusado em seguida

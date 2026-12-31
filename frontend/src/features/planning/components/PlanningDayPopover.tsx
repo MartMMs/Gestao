@@ -72,7 +72,7 @@ export function PlanningDayPopover({ dias, colaborador, escalaContexto, notaSalv
 
   // Todas as semanas que a seleção toca, inteiras (inclusive dias do mês vizinho)
   const avisosSemana = useMemo(() => {
-    const contrato = Number(colaborador?.cargaHorariaSemanal) > 0 ? Number(colaborador?.cargaHorariaSemanal) : 44;
+    const contrato = Number(colaborador?.cargaHorariaSemanal) > 0 ? Number(colaborador?.cargaHorariaSemanal) : 40;
     const semanas = new Set([...datas].map(inicioDaSemana));
     return [...horasPorSemana(proposta)].filter(([semana, total]) => semanas.has(semana) && total > contrato)
       .map(([semana, total]) => `Semana de ${formatarDataBR(semana)}: ${formatarHoras(total)}, ${formatarHoras(total - contrato)} acima do contrato de ${contrato}h.`);
@@ -125,7 +125,7 @@ export function PlanningDayPopover({ dias, colaborador, escalaContexto, notaSalv
       hasUnsavedChanges={alterado}
       infoBanner={
         <p className="-mt-4 mb-4 text-xs text-on-surface-variant">
-          {colaborador ? `${colaborador.name} • ${colaborador.tipoEscala || '6x1'} • ${colaborador.cargaHorariaSemanal ?? 44}h/sem • ` : ''}
+          {colaborador ? `${colaborador.name} • ${colaborador.tipoEscala || '6x1'} • ${colaborador.cargaHorariaSemanal ?? 40}h/sem • ` : ''}
           {emLote
             ? `${dias.length} dias selecionados. Só o que você mudar será aplicado; o resto de cada dia continua como está.`
             : new Date(`${dias[0].data}T12:00:00`).toLocaleDateString('pt-BR', { weekday: 'long' })}

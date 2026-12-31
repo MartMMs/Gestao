@@ -24,6 +24,7 @@ import { criarEmpresa } from '../services/criarEmpresa';
 import { desconectarWhatsappQr, retomarWhatsappQr, sessoesWhatsappConectadas } from '../services/whatsappQr';
 import { SEGMENTOS, ehSegmento } from '../../shared/segmento';
 import { redactSensitiveData } from '../../shared/redact';
+import { diasDeTrabalhoPadrao } from '../../shared/escala';
 import { EMAIL_REGEX } from '../../shared/validadores';
 
 // Senha provisória legível (sem 0/O/1/l), mostrada uma única vez
@@ -428,7 +429,7 @@ export function createMasterRouter(eventos: Eventos) {
         return tx.colaborador.create({
           data: {
             empresaId: req.params.id, nome, email, papel, proprietario, senha: hash, trocarSenha: true, ativo: true,
-            tipoEscala: '6x1', folgasDomingoNoMes: 2, cargaHorariaSemanal: 40, diasTrabalho: '1,2,3,4,5,6',
+            tipoEscala: proprietario ? '6x1' : '5x2', folgasDomingoNoMes: 2, cargaHorariaSemanal: 40, diasTrabalho: diasDeTrabalhoPadrao(proprietario ? '6x1' : '5x2'),
             cargo: proprietario ? 'Proprietário' : CARGO_DO_PAPEL[papel], especialidade: proprietario ? 'Proprietário' : CARGO_DO_PAPEL[papel],
           },
           select: SELECT_USUARIO,

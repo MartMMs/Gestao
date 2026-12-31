@@ -3,7 +3,7 @@ import { apiBase, authHeaders, CONTAS } from './credenciais';
 import { ehFeriado } from '../shared/feriadosBR';
 
 /**
- * Regra do 6x1 no servidor: uma folga comum por semana (segunda a domingo), conferida depois de todas as gravações de
+ * Teto do 6x1 no servidor: duas folgas comuns por semana (segunda a domingo; a lei pede duas), conferido depois de todas as gravações de
  * cada operação (marcar, trocar, replicar). Só recusa quando a operação ACRESCENTA folga a uma semana acima do limite.
  * 5x2 aceita as duas folgas em quaisquer dias.
  */
@@ -42,29 +42,31 @@ test.describe('API — escala: folgas por semana', () => {
     for (const id of ctx.ids) await request.delete(`${apiBase()}/colaboradores/${id}`, { headers: ctx.admin });
   });
 
-  test('6x1: troca no mesmo profissional dentro da semana é aceita; replicar folga para a mesma semana é recusado', async ({ request }) => {
+  test('6x1: troca e segunda folga na semana são aceitas; replicar uma terceira é recusado', async ({ request }) => {
     const id = await criar(request, ctx, '6x1');
     const seg = segundaFutura();
     const domingo = somarDias(seg, 6);
-    // Domingo (folga do contrato) troca com a terça: continua uma folga na semana
+    // Domingo (folga do contrato) troca com a terça: continua uma folga na semana, e a quinta é a segunda
     const troca = await request.post(`${apiBase()}/escala/swap`, {
       headers: ctx.admin, data: { from: { colaboradorId: id, data: domingo, snapshot: { tipo: 'fds' } }, to: { colaboradorId: id, data: somarDias(seg, 1), snapshot: { tipo: 'trabalho' } } },
     });
     expect(troca.status(), await troca.text()).toBe(200);
-    const replicar = await request.post(`${apiBase()}/escala/replicate`, {
-      headers: ctx.admin, data: { colaboradorId: id, data: somarDias(seg, 1), targetDates: [somarDias(seg, 3)] },
+    const replicar = (dia: number) => request.post(`${apiBase()}/escala/replicate`, {
+      headers: ctx.admin, data: { colaboradorId: id, data: somarDias(seg, 1), targetDates: [somarDias(seg, dia)] },
     });
-    expect(replicar.status(), await replicar.text()).toBe(409);
+    const segunda = await replicar(3);
+    expect(segunda.status(), await segunda.text()).toBe(200);
+    const terceira = await replicar(4);
+    expect(terceira.status(), await terceira.text()).toBe(409);
   });
 
-  test('6x1: troca entre profissionais que leva uma 2ª folga para a semana é recusada', async ({ request }) => {
+  test('6x1: troca entre profissionais que leva uma 3ª folga para a semana é recusada', async ({ request }) => {
     const a = await criar(request, ctx, '6x1');
     const b = await criar(request, ctx, '6x1');
     const seg = segundaFutura(6);
-    // A segunda-feira de B vira folga só depois de o domingo dele virar trabalho
-    expect((await gravar(request, ctx, b, somarDias(seg, 6), 'trabalho')).ok()).toBeTruthy();
     expect((await gravar(request, ctx, b, seg, 'folga')).ok()).toBeTruthy();
-    // A folga de B (segunda) iria para a quarta de A, que já tem o domingo de folga
+    expect((await gravar(request, ctx, a, somarDias(seg, 4), 'folga')).ok()).toBeTruthy();
+    // A folga de B (segunda) iria para a quarta de A, que já tem a sexta e o domingo de folga
     const troca = await request.post(`${apiBase()}/escala/swap`, {
       headers: ctx.admin, data: { from: { colaboradorId: b, data: seg }, to: { colaboradorId: a, data: somarDias(seg, 2), snapshot: { tipo: 'trabalho' } } },
     });
@@ -98,8 +100,10 @@ test.describe('API — escala: folgas por semana', () => {
     let seg = segundaFutura(5);
     while (somarDias(seg, 6).slice(5, 7) === seg.slice(5, 7) || !semFeriado(seg)) seg = somarDias(seg, 7);
     const ultimoDoMes = [0, 1, 2, 3, 4, 5].map((i) => somarDias(seg, i)).filter((d) => d.slice(5, 7) === seg.slice(5, 7)).pop()!;
-    // O domingo (já no outro mês) é a folga do contrato: uma folga no último dia do mês é a 2ª da mesma semana
-    const r = await gravar(request, ctx, id, ultimoDoMes, 'folga');
+    // O domingo (já no outro mês) é a folga do contrato: a segunda-feira é a 2ª e o último dia do mês, a 3ª. Quando
+    // a segunda-feira é o próprio último dia do mês, a 3ª fica na terça, que já é do mês seguinte
+    expect((await gravar(request, ctx, id, seg, 'folga')).status()).toBe(200);
+    const r = await gravar(request, ctx, id, ultimoDoMes === seg ? somarDias(seg, 1) : ultimoDoMes, 'folga');
     expect(r.status(), await r.text()).toBe(409);
   });
 

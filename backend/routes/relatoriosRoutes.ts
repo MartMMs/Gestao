@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { prisma } from '../db';
 import { nomeDoSuporte, verificarSupervisorToken } from '../auth';
+import { LISTAS_COM_SAUDE } from '../lib/privacidade';
 import { HttpError, responderErro } from '../lib/http';
 import { getEmpresaConfig } from '../services/configService';
 import { centavos as arredondar, valoresGravados } from '../lib/valores';
@@ -239,7 +240,7 @@ export function createRelatoriosRouter() {
           ip: a.ip,
           registros: a.registros,
           colaboradorNome: nomeColaborador.get(a.colaboradorId) ?? nomeDoSuporte(a.colaboradorId) ?? 'Usuário removido',
-          clienteNome: nomeDoCliente.get(a.clienteId) ?? 'Cliente excluído',
+          clienteNome: nomeDoCliente.get(a.clienteId) ?? LISTAS_COM_SAUDE[a.clienteId as keyof typeof LISTAS_COM_SAUDE] ?? 'Cliente excluído',
         })),
       });
     } catch (error) {

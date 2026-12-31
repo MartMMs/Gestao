@@ -1,6 +1,9 @@
 import { Request } from 'express';
-import { getUsuario, usuarioEhSupervisor, usuarioGerenciaAgenda } from '../auth';
+import { getUsuario, quemAcessou, usuarioEhSupervisor, usuarioGerenciaAgenda } from '../auth';
 import { prisma } from '../db';
+import { partesNoFuso } from '../../shared/agenda';
+import { idEmpresa } from './contexto';
+import { ipDoCliente } from './http';
 import { PAPEIS_ATENDIMENTO } from './usuarios';
 
 // Origem gravada nos agendamentos criados pelo próprio colaborador
@@ -104,6 +107,29 @@ export const clientesComAcessoSaude = async (req: Request): Promise<Set<string>>
 // Quem vê e altera a ficha de saúde (e as observações) de um cliente: a supervisão, ou quem tem acesso a ele agora
 export const podeVerSaude = (req: Request, clienteId: string, acessoSaude: Set<string>) =>
   usuarioEhSupervisor(req) || acessoSaude.has(clienteId);
+
+// Marcadores na coluna do cliente da trilha: a lista inteira foi aberta, não a ficha de uma pessoa
+export const LISTAS_COM_SAUDE = { 'lista:agenda': 'Agenda (observações dos atendimentos)', 'lista:clientes': 'Lista de clientes (observações)' } as const;
+let diaDasListas = '';
+const listasRegistradas = new Set<string>();
+
+/**
+ * A agenda e a lista de clientes mostram as observações sem abrir a ficha: fica um registro por pessoa, lista e dia
+ * na trilha de acesso, antes da resposta. A tela recarrega a cada mudança na agenda; um registro por carga encheria a
+ * trilha e esconderia as aberturas de ficha. `clientes`: ids dos que foram com alguma observação.
+ * shortcut: o "já registrei hoje" fica na memória do processo; reiniciar ou ter outra instância repete a linha do dia
+ */
+export const registrarListaComSaude = async (req: Request, lista: keyof typeof LISTAS_COM_SAUDE, clientes: string[]) => {
+  if (clientes.length === 0) return;
+  const hoje = partesNoFuso(new Date()).data;
+  if (hoje !== diaDasListas) { diaDasListas = hoje; listasRegistradas.clear(); }
+  const chave = `${idEmpresa()}:${quemAcessou(req)}:${lista}`;
+  if (listasRegistradas.has(chave)) return;
+  await prisma.acessoHistoricoCliente.create({
+    data: { colaboradorId: quemAcessou(req), clienteId: lista, ip: ipDoCliente(req), registros: new Set(clientes).size },
+  });
+  listasRegistradas.add(chave);
+};
 
 export const prepararAgendamento = <T extends AgendamentoBase>(agendamento: T, req: Request, acessoSaude: Set<string>): T => {
   if (!agendamento || usuarioEhSupervisor(req)) return agendamento;

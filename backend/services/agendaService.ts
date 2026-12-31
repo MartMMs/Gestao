@@ -5,6 +5,7 @@ import { Prisma } from '@prisma/client';
 import { prisma } from '../db';
 import { redisService } from './redisService';
 import { travarChave } from '../lib/transacao';
+import { CAMPOS_CONTRATO, diaNoTotem } from './escalaService';
 import {
   duracaoTotal,
   intervalosSobrepoem,
@@ -16,6 +17,7 @@ import {
   type ServicoComDuracao,
 } from '../../shared/agenda';
 import { normalizarNome } from '../../shared/validadores';
+import type { AjusteEscala } from '../../shared/escala';
 
 /**
  * Regras de disponibilidade usadas pela agenda interna e pelo totem de autoatendimento.
@@ -349,6 +351,14 @@ export const verificarCLTInterjornada = async (
   return verificarCLTInterjornadaEmMemoria(candidatos, inicio, duracaoMin);
 };
 
+const escalaDoTotem = async (db: DbOuTransacao, colaboradorId: string, data: string, ajuste: AjusteEscala | null) => {
+  const [contrato, empresa] = await Promise.all([
+    db.colaborador.findUnique({ where: { id: colaboradorId }, select: CAMPOS_CONTRATO }),
+    db.configuracaoEmpresa.findUnique({ where: { empresaId: idEmpresa() }, select: { modoSolo: true } }),
+  ]);
+  return contrato ? diaNoTotem(contrato, data, ajuste, Boolean(empresa?.modoSolo)) : ajuste;
+};
+
 /**
  * Checagem completa de um profissional para um horário: escala, elegibilidade, conflitos e CLT.
  * Retorna { status, erro } quando indisponível.
@@ -361,7 +371,10 @@ export const validarDisponibilidadeProfissional = async (
   opcoes: { ignorarAgendamentoId?: string; sessaoPropria?: string; origem?: OrigemAgendamento } = {},
 ): Promise<{ status: number; erro: string } | null> => {
   const { data, minutos } = partesNoFuso(inicio);
-  const escala = await getEscalaDoDia(db, colaboradorId, data);
+  // A folga salva na escala barra os dois. A do contrato (o domingo do 6x1, o sábado do 5x2) barra só o totem: a equipe
+  // pode combinar o encaixe com o profissional, e a tela avisa
+  const ajuste = await getEscalaDoDia(db, colaboradorId, data);
+  const escala = opcoes.origem === 'totem' ? await escalaDoTotem(db, colaboradorId, data, ajuste) : ajuste;
   const msgEscala = mensagemIndisponibilidadeEscala(escala) ?? mensagemForaDoTurno(escala, minutos, minutos + duracaoTotal(servicos));
   if (msgEscala) return { status: 409, erro: msgEscala };
 

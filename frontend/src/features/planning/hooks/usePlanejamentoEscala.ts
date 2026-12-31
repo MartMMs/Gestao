@@ -17,7 +17,7 @@ export type { ScaleOverridePayload };
 
 export type PlanningDateScope = 'mensal' | 'semanal';
 export type PlanningShiftFilter = 'all' | 'manha' | 'tarde' | 'noite' | 'comercial' | 'folga';
-export type PlanningWorkloadFilter = 'all' | 'ate36' | '37a44' | '45plus';
+export type PlanningWorkloadFilter = 'all' | 'ate36' | '37a42' | '43plus';
 
 const isValidScaleDayType = (value: unknown): value is DiaEscala['tipo'] => (
   value === 'trabalho' || value === 'folga' || value === 'fds'
@@ -319,8 +319,8 @@ export function usePlanejamentoEscala({
       const carga = Number(employee.cargaHorariaSemanal) || 40;
       if (planningWorkloadFilter === 'all') return true;
       if (planningWorkloadFilter === 'ate36') return carga <= 36;
-      if (planningWorkloadFilter === '37a44') return carga >= 37 && carga <= 44;
-      return carga >= 45;
+      if (planningWorkloadFilter === '37a42') return carga >= 37 && carga <= 42;
+      return carga >= 43;
     };
 
     return activeNonAdminEmployees.filter((emp) => {

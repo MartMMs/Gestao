@@ -16,6 +16,7 @@ export interface AnaliseConformidadeCLT {
   cargaSemanal: {
     conforme: boolean;
     cargaTotal: number; // em horas
+    limite: number; // em horas, o que valia na semana analisada
     semanaAnalisada: string;
     alertas: string[];
   };
@@ -23,6 +24,7 @@ export interface AnaliseConformidadeCLT {
     conforme: boolean;
     ultimaFolga: string;
     diasSemFolga: number;
+    semanasSemDoisDescansos: string[]; // segundas-feiras
     alertas: string[];
   };
   statusGeral: boolean;
@@ -43,9 +45,18 @@ export interface ViolacaoSetimoDia {
 }
 
 export const INTERJORNADA_MINIMA_HORAS = 11;
-// Limite constitucional da jornada semanal (CF, art. 7º, XIII)
-export const CARGA_SEMANAL_MAXIMA_HORAS = 44;
 export const LIMITE_DIAS_CONSECUTIVOS_TRABALHO = 6; // violacao no 7o dia
+// CF, art. 7º, XV, com a EC 141/2026 (art. 10, I): dois descansos semanais a partir desta data
+export const INICIO_DOIS_DESCANSOS = '2026-12-16';
+const INICIO_42_HORAS = '2026-12-16';
+const INICIO_40_HORAS = '2027-12-16';
+const MAX_DIAS_TRABALHO_NA_SEMANA = 5;
+
+/** Limite da jornada semanal no dia (CF, art. 7º, XIII, com o art. 6º da EC 141/2026): 44h, 42h e depois 40h */
+export const limiteSemanalHoras = (data: string) => (data >= INICIO_40_HORAS ? 40 : data >= INICIO_42_HORAS ? 42 : 44);
+
+/** As mesmas datas por extenso, para as telas não escreverem à mão */
+export const TEXTO_LIMITE_SEMANAL = `44h antes de ${formatarDataBR(INICIO_42_HORAS)}, 42h a partir dessa data e 40h a partir de ${formatarDataBR(INICIO_40_HORAS)}`;
 
 const HOUR_PATTERN = /^([01]\d|2[0-3]):([0-5]\d)$/;
 
@@ -303,8 +314,30 @@ export const inicioDaSemana = (dataISO: string): string => {
   return data.toISOString().slice(0, 10);
 };
 
+const domingoDaSemana = (segunda: string) => new Date(Date.parse(`${segunda}T12:00:00Z`) + 6 * 86_400_000).toISOString().slice(0, 10);
+
+/** Limite da semana que começa em `segunda`: na semana em que a lei muda, já vale o limite novo */
+export const limiteDaSemana = (segunda: string) => limiteSemanalHoras(domingoDaSemana(segunda));
+
 /**
- * Horas extras (acima de 44h na semana de segunda a domingo) que caem nos dias do mês `prefixoMes` ("YYYY-MM-").
+ * Semanas (chave = a segunda) com mais de 5 dias de trabalho, ou seja, sem os dois descansos da lei.
+ * shortcut: feriado que cai em dia útil conta aqui como descanso, separar se o RH precisar cobrar o feriado à parte.
+ */
+export function semanasSemDoisDescansos(diasEscala: DiaEscala[]): string[] {
+  const trabalhados = new Map<string, number>();
+  for (const dia of diasEscala) {
+    if (dia.tipo !== 'trabalho') continue;
+    const semana = inicioDaSemana(dia.data);
+    trabalhados.set(semana, (trabalhados.get(semana) ?? 0) + 1);
+  }
+  return [...trabalhados]
+    .filter(([semana, dias]) => dias > MAX_DIAS_TRABALHO_NA_SEMANA && domingoDaSemana(semana) >= INICIO_DOIS_DESCANSOS)
+    .map(([semana]) => semana)
+    .sort();
+}
+
+/**
+ * Horas extras (acima do limite legal na semana de segunda a domingo) que caem nos dias do mês `prefixoMes` ("YYYY-MM-").
  * A semana conta inteira, mesmo cruzando o mês; o excedente cai nos últimos dias trabalhados da semana.
  */
 export function horasExtrasNoMes(diasEscala: DiaEscala[], prefixoMes: string): number {
@@ -316,7 +349,8 @@ export function horasExtrasNoMes(diasEscala: DiaEscala[], prefixoMes: string): n
     const depois = antes + horasDoDia(dia);
     acumulado.set(semana, depois);
     if (dia.data.startsWith(prefixoMes)) {
-      extras += Math.max(0, depois - CARGA_SEMANAL_MAXIMA_HORAS) - Math.max(0, antes - CARGA_SEMANAL_MAXIMA_HORAS);
+      const limite = limiteDaSemana(semana);
+      extras += Math.max(0, depois - limite) - Math.max(0, antes - limite);
     }
   }
   return extras;
@@ -333,24 +367,31 @@ export function horasPorSemana(diasEscala: DiaEscala[]): Map<string, number> {
 }
 
 /**
- * Semana (segunda a domingo) com mais horas na malha. A CLT limita cada semana a 44h: uma semana de 60h não pode
- * sumir na média do mês.
+ * Semana (segunda a domingo) mais pesada da malha, medida contra o limite dela (o limite muda por data). A lei limita
+ * cada semana: uma semana de 60h não pode sumir na média do mês.
  */
 export function calcularMaiorCargaSemanal(diasEscala: DiaEscala[]): { horas: number; inicioSemana: string | null } {
-  let maior = { horas: 0, inicioSemana: null as string | null };
-  for (const [semana, horas] of horasPorSemana(diasEscala)) if (horas > maior.horas) maior = { horas, inicioSemana: semana };
+  let maior = { horas: 0, inicioSemana: null as string | null, excesso: -Infinity };
+  for (const [semana, horas] of horasPorSemana(diasEscala)) {
+    const excesso = horas - limiteDaSemana(semana);
+    if (horas > 0 && excesso > maior.excesso) maior = { horas, inicioSemana: semana, excesso };
+  }
   return { horas: Math.round(maior.horas * 10) / 10, inicioSemana: maior.inicioSemana };
 }
 
 /**
  * Média semanal do período. Usada na 12x36 (CLT art. 59-A): o regime alterna semanas de 36h e 48h e é legal desde que a
- * média fique dentro do limite; cobrar 44h semana a semana marcaria toda 12x36 como irregular.
+ * média fique dentro do limite; cobrar o limite semana a semana marcaria toda 12x36 como irregular.
  */
 export function calcularCargaSemanalMedia(diasEscala: DiaEscala[]): number {
   if (diasEscala.length === 0) return 0;
   const total = diasEscala.reduce((soma, dia) => soma + horasDoDia(dia), 0);
   return Math.round((total / (diasEscala.length / 7)) * 10) / 10;
 }
+
+/** Aviso único da API e das telas para `semanasSemDoisDescansos` */
+export const mensagemSemDoisDescansos = (semanas: string[]) =>
+  `Menos de 2 folgas ${semanas.length === 1 ? 'na semana' : `em ${semanas.length} semanas, a primeira`} de ${formatarDataBR(semanas[0])}. Desde ${formatarDataBR(INICIO_DOIS_DESCANSOS)} a lei pede duas por semana, salvo acordo ou convenção coletiva.`;
 
 /**
  * Análise completa de conformidade CLT baseada na malha de escala.
@@ -366,21 +407,27 @@ export function analisarConformidadeCLT(diasEscala: DiaEscala[], opcoes: { tipoE
     ? 'média do período (12x36)'
     : maiorSemana.inicioSemana ? `semana de ${formatarDataBR(maiorSemana.inicioSemana)}` : 'N/A';
 
-  const cargaConforme = cargaTotal <= CARGA_SEMANAL_MAXIMA_HORAS;
+  const ultimoDia = diasEscala.reduce((ultimo, dia) => (dia.data > ultimo ? dia.data : ultimo), '');
+  const limite = !regime12x36 && maiorSemana.inicioSemana ? limiteDaSemana(maiorSemana.inicioSemana) : limiteSemanalHoras(ultimoDia);
+  const cargaConforme = cargaTotal <= limite;
   const alertasCarga = cargaConforme
     ? []
     : [regime12x36
-      ? `⚠️ Média de ${cargaTotal}h semanais na 12x36 excede o limite legal de ${CARGA_SEMANAL_MAXIMA_HORAS}h.`
-      : `⚠️ Carga de ${cargaTotal}h na ${semanaAnalisada} excede o limite legal de ${CARGA_SEMANAL_MAXIMA_HORAS}h semanais.`];
+      ? `⚠️ Média de ${cargaTotal}h semanais na 12x36 excede o limite legal de ${limite}h.`
+      : `⚠️ Carga de ${cargaTotal}h na ${semanaAnalisada} excede o limite legal de ${limite}h semanais.`];
+
+  const semanasSemDescanso = semanasSemDoisDescansos(diasEscala);
+  const alertasDescanso = semanasSemDescanso.length > 0 ? [`⚠️ ${mensagemSemDoisDescansos(semanasSemDescanso)}`] : [];
 
   const resumo = [
     ...interjornada.alertas,
     ...setimoDia.alertas,
+    ...alertasDescanso,
     ...alertasCarga,
   ];
 
   if (resumo.length === 0) {
-    resumo.push('✅ Escala em conformidade com as regras de interjornada, DSR e carga semanal.');
+    resumo.push('✅ Nenhum alerta de descanso entre jornadas, folgas da semana ou carga semanal.');
   }
 
   return {
@@ -392,16 +439,18 @@ export function analisarConformidadeCLT(diasEscala: DiaEscala[], opcoes: { tipoE
     cargaSemanal: {
       conforme: cargaConforme,
       cargaTotal,
+      limite,
       semanaAnalisada,
       alertas: alertasCarga,
     },
     descansoRemunerado: {
-      conforme: setimoDia.conforme,
+      conforme: setimoDia.conforme && semanasSemDescanso.length === 0,
       ultimaFolga: setimoDia.ultimaFolga || 'Não registrada',
       diasSemFolga: setimoDia.sequenciaAtual,
-      alertas: setimoDia.alertas,
+      semanasSemDoisDescansos: semanasSemDescanso,
+      alertas: [...setimoDia.alertas, ...alertasDescanso],
     },
-    statusGeral: interjornada.conforme && setimoDia.conforme && cargaConforme,
+    statusGeral: interjornada.conforme && setimoDia.conforme && semanasSemDescanso.length === 0 && cargaConforme,
     resumo,
   };
 }

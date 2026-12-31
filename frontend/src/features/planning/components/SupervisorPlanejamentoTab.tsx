@@ -237,7 +237,7 @@ export function SupervisorPlanejamentoTab(props: SupervisorPlanejamentoTabProps)
       };
     }).sort(trabalhoAntesDeFolga);
 
-    // Mesma regra do servidor (6x1: uma folga por semana), conferida antes de gravar o primeiro dia
+    // Mesma regra do servidor (teto de folgas do 6x1 na semana), conferida antes de gravar o primeiro dia
     // O contrato gravado, que é o que o servidor confere (não o tipo escolhido na tela e ainda não salvo)
     const tipoEscala = (employees as Employee[]).find((e) => e.id === employeeId)?.tipoEscala;
     const antes = escalaComVizinhos(employeeId);
@@ -659,13 +659,13 @@ export function SupervisorPlanejamentoTab(props: SupervisorPlanejamentoTabProps)
                           <select
                             id="rh-filtro-carga"
                             value={planningWorkloadFilter}
-                            onChange={(event) => setPlanningWorkloadFilter(event.target.value as 'all' | 'ate36' | '37a44' | '45plus')}
+                            onChange={(event) => setPlanningWorkloadFilter(event.target.value as 'all' | 'ate36' | '37a42' | '43plus')}
                             className="w-full h-10 bg-surface-container-low border border-outline-variant/20 rounded-xl px-3 text-sm text-on-surface"
                           >
                             <option value="all">Todas</option>
                             <option value="ate36">Até 36h</option>
-                            <option value="37a44">37h a 44h</option>
-                            <option value="45plus">45h ou mais</option>
+                            <option value="37a42">37h a 42h</option>
+                            <option value="43plus">43h ou mais</option>
                           </select>
                         </div>
 
@@ -871,7 +871,7 @@ export function SupervisorPlanejamentoTab(props: SupervisorPlanejamentoTabProps)
                         hoje={todayStr}
                         dayRange={planningVisibleDayRange}
                         tipoEscala={planningScaleType}
-                        cargaHorariaSemanal={selectedScaleEmployee.cargaHorariaSemanal ?? 44}
+                        cargaHorariaSemanal={selectedScaleEmployee.cargaHorariaSemanal ?? 40}
                         colaboradorNome={selectedScaleEmployee.name}
                         colaboradorCargo={selectedScaleEmployee.cargo || selectedScaleEmployee.specialty}
                         modo="editar"

@@ -10,6 +10,9 @@ import { ConfirmDialog } from '../../../components/ConfirmDialog';
 import { confirmarSaida, useAlterado, useModal } from '../../../hooks/useModal';
 import { atendeNaAgenda, gerarSenhaProvisoria } from '../../../utils/formatters';
 import { MENSAGEM_USUARIO_INVALIDO, USUARIO_REGEX } from '@shared/validadores';
+import { INICIO_DOIS_DESCANSOS, limiteSemanalHoras } from '@shared/clt';
+import { diasDeTrabalhoPadrao } from '@shared/escala';
+import { diaISODe, formatarDataBR } from '@shared/datasBR';
 
 interface SupervisorEquipeTabProps {
   employees: Employee[];
@@ -22,7 +25,17 @@ interface SupervisorEquipeTabProps {
   onViewEmployee?: (emp: Employee) => void;
 }
 
+// EC 141/2026: a 5x2 é a que já nasce com as duas folgas por semana
+const DESDE = formatarDataBR(INICIO_DOIS_DESCANSOS);
+const USO_DIAS_TRABALHO = 'Servem para sugerir quem cobre um bloqueio de agenda. As folgas seguem o tipo de escala; para mudar um dia, use a Grade de Escalas (RH).';
+const AVISO_TIPO_ESCALA: Partial<Record<string, string>> = {
+  '6x1': `Só uma folga por semana, no domingo: a lei pede duas desde ${DESDE}. Use com acordo ou convenção coletiva, ou marque a segunda folga na Grade de Escalas.`,
+  '5x1': `Tem semana com uma folga só: a lei pede duas desde ${DESDE}. Use com acordo ou convenção coletiva.`,
+  '5x2': 'Folga no sábado e no domingo. Para atender no sábado, troque a folga na Grade de Escalas.',
+};
+
 export function SupervisorEquipeTab({ employees, onAddEmployee, onDeleteEmployee, onEditEmployee, setToastMessage, setErrorMessage, onViewEmployee }: SupervisorEquipeTabProps) {
+  const cargaMaxima = limiteSemanalHoras(diaISODe(new Date()));
   const WEEK_DAYS = [
     { value: '0', label: 'DOM' },
     { value: '1', label: 'SEG' },
@@ -40,7 +53,7 @@ export function SupervisorEquipeTab({ employees, onAddEmployee, onDeleteEmployee
   const [credenciaisOriginais, setCredenciaisOriginais] = useState({ email: '', usuario: '' });
   const [newEmpSenhaAtual, setNewEmpSenhaAtual] = useState('');
   const [newEmpCargo, setNewEmpCargo] = useState('');
-  const [newEmpTipoEscala, setNewEmpTipoEscala] = useState<Employee['tipoEscala']>('6x1');
+  const [newEmpTipoEscala, setNewEmpTipoEscala] = useState<Employee['tipoEscala']>('5x2');
   // number | '' para o campo poder ficar vazio enquanto a pessoa redigita (o valor é validado ao salvar)
   // Caixinha "Informar horário de trabalho": desmarcada, o profissional segue o horário da casa
   const [informarHorario, setInformarHorario] = useState(false);
@@ -52,7 +65,7 @@ export function SupervisorEquipeTab({ employees, onAddEmployee, onDeleteEmployee
   const [newEmpRole, setNewEmpRole] = useState<Role>('collaborator');
   const { currentUser, token } = useAuth();
   const podeGerenciarSupervisores = currentUser?.role === 'supervisor';
-  const [newEmpDiasTrabalho, setNewEmpDiasTrabalho] = useState<string[]>(['1','2','3','4','5','6']);
+  const [newEmpDiasTrabalho, setNewEmpDiasTrabalho] = useState<string[]>(diasDeTrabalhoPadrao('5x2').split(','));
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [editingEmployeeId, setEditingEmployeeId] = useState<string | null>(null);
   const [employeeToDelete, setEmployeeToDelete] = useState<string | null>(null);
@@ -86,6 +99,9 @@ export function SupervisorEquipeTab({ employees, onAddEmployee, onDeleteEmployee
     emp => [emp.name, emp.usuario ?? '', emp.email, emp.specialty, emp.role]
   );
 
+  // Contrato de antes da lei (44 h): continua salvando igual, para não travar a edição do resto do cadastro
+  const cargaGravada = employees.find((emp) => emp.id === editingEmployeeId)?.cargaHorariaSemanal ?? 0;
+
   const emailAlterado = Boolean(editingEmployeeId) && newEmpEmail.trim().toLowerCase() !== credenciaisOriginais.email.toLowerCase();
   const usuarioAlterado = Boolean(editingEmployeeId) && newEmpUsuario.trim().toLowerCase() !== credenciaisOriginais.usuario;
   // Trocar usuário ou e-mail da própria conta exige a senha atual (a API recusa sem ela)
@@ -105,8 +121,8 @@ export function SupervisorEquipeTab({ employees, onAddEmployee, onDeleteEmployee
     }
     const ehAdminForm = newEmpRole === 'admin';
     if (!ehAdminForm) {
-      if (newEmpCargaHoraria === '' || !Number.isInteger(newEmpCargaHoraria) || newEmpCargaHoraria < 1 || newEmpCargaHoraria > 44) {
-        setErrorMessage('Carga horária semanal deve ser um número inteiro entre 1 e 44 horas.');
+      if (newEmpCargaHoraria === '' || !Number.isInteger(newEmpCargaHoraria) || newEmpCargaHoraria < 1 || (newEmpCargaHoraria > cargaMaxima && newEmpCargaHoraria !== cargaGravada)) {
+        setErrorMessage(`Carga horária semanal deve ser um número inteiro entre 1 e ${cargaMaxima} horas.`);
         return;
       }
       if (newEmpFolgasDomingoNoMes === '' || !Number.isInteger(newEmpFolgasDomingoNoMes) || newEmpFolgasDomingoNoMes < 0 || newEmpFolgasDomingoNoMes > 5) {
@@ -186,7 +202,7 @@ export function SupervisorEquipeTab({ employees, onAddEmployee, onDeleteEmployee
     setCredenciaisOriginais({ email: emp?.email ?? '', usuario: emp?.usuario ?? '' });
     setNewEmpSenhaAtual('');
     setNewEmpCargo(emp ? emp.cargo || emp.specialty || '' : '');
-    setNewEmpTipoEscala(emp?.tipoEscala || '6x1');
+    setNewEmpTipoEscala(emp ? emp.tipoEscala || '6x1' : '5x2');
     setInformarHorario(Boolean(emp?.turnoPadrao));
     setNewEmpEntrada(emp?.turnoPadrao?.slice(0, 5) || '08:00');
     setNewEmpSaida(emp?.turnoPadrao?.slice(6) || '17:00');
@@ -194,7 +210,7 @@ export function SupervisorEquipeTab({ employees, onAddEmployee, onDeleteEmployee
     setNewEmpCargaHoraria(emp?.cargaHorariaSemanal ?? 40);
     setNewEmpHabilidades(emp?.habilidadeIds || []);
     setNewEmpRole(emp?.role ?? 'collaborator');
-    setNewEmpDiasTrabalho((emp?.diasTrabalho || '1,2,3,4,5,6').split(','));
+    setNewEmpDiasTrabalho((emp ? emp.diasTrabalho || diasDeTrabalhoPadrao(emp.tipoEscala) : diasDeTrabalhoPadrao('5x2')).split(','));
   };
 
   const cancelEdit = () => {
@@ -207,6 +223,12 @@ export function SupervisorEquipeTab({ employees, onAddEmployee, onDeleteEmployee
     preencherFormulario();
     setCreatedCredentials(null);
     setShowEmployeeForm(true);
+  };
+
+  // Trocar o contrato leva junto os dias marcados, a não ser que alguém já tenha escolhido outros
+  const trocarTipoEscala = (tipo: Employee['tipoEscala']) => {
+    setNewEmpDiasTrabalho((dias) => (dias.join(',') === diasDeTrabalhoPadrao(newEmpTipoEscala) ? diasDeTrabalhoPadrao(tipo).split(',') : dias));
+    setNewEmpTipoEscala(tipo);
   };
 
   const toggleWorkDay = (day: string) => {
@@ -223,7 +245,7 @@ export function SupervisorEquipeTab({ employees, onAddEmployee, onDeleteEmployee
 
   const openScheduleModal = (emp: Employee) => {
     setSelectedEmpForSchedule(emp);
-    setScheduleDays((emp.diasTrabalho || '1,2,3,4,5,6').split(','));
+    setScheduleDays((emp.diasTrabalho || diasDeTrabalhoPadrao(emp.tipoEscala)).split(','));
     setShowScheduleModal(true);
   };
 
@@ -467,13 +489,14 @@ export function SupervisorEquipeTab({ employees, onAddEmployee, onDeleteEmployee
                   <>
                     <div>
                       <label htmlFor="emp-tipo-escala" className="block text-[11px] font-bold uppercase tracking-widest text-on-surface-variant mb-1">Tipo de escala</label>
-                      <select id="emp-tipo-escala" value={newEmpTipoEscala || '6x1'} onChange={e => setNewEmpTipoEscala(e.target.value as Employee['tipoEscala'])} className="w-full bg-surface-container-lowest border border-outline-variant/20 rounded-xl p-3 text-sm">
+                      <select id="emp-tipo-escala" aria-describedby="emp-tipo-escala-aviso" value={newEmpTipoEscala || '6x1'} onChange={e => trocarTipoEscala(e.target.value as Employee['tipoEscala'])} className="w-full bg-surface-container-lowest border border-outline-variant/20 rounded-xl p-3 text-sm">
                         <option value="6x1">6x1 (6 dias trab, 1 folga)</option>
                         <option value="5x1">5x1 (5 dias trab, 1 folga)</option>
                         <option value="5x2">5x2 (5 dias trab, 2 folgas)</option>
                         <option value="12x36">12x36 (12h trab, 36h folga)</option>
                         <option value="rotativo">Rotativo (3 turnos)</option>
                       </select>
+                      <p id="emp-tipo-escala-aviso" role="status" className="mt-1 text-[11px] text-on-surface-variant">{AVISO_TIPO_ESCALA[newEmpTipoEscala || '6x1']} O agendamento online não oferece horário nos dias de folga.</p>
                     </div>
                     <div className="rounded-xl border border-outline-variant/20 p-3">
                       <label className="flex items-center gap-2 text-sm text-on-surface">
@@ -504,7 +527,10 @@ export function SupervisorEquipeTab({ employees, onAddEmployee, onDeleteEmployee
                       </div>
                       <div>
                         <label htmlFor="emp-carga-horaria" className="block text-[11px] font-bold uppercase tracking-widest text-on-surface-variant mb-1">Carga horária semanal (h)</label>
-                        <input id="emp-carga-horaria" type="number" min={1} max={44} value={newEmpCargaHoraria} onChange={e => setNewEmpCargaHoraria(e.target.value === '' ? '' : Number(e.target.value))} placeholder="Ex: 40" className="w-full bg-surface-container-lowest border border-outline-variant/20 rounded-xl p-3 text-sm" />
+                        <input id="emp-carga-horaria" type="number" min={1} max={Math.max(cargaMaxima, cargaGravada)} value={newEmpCargaHoraria} onChange={e => setNewEmpCargaHoraria(e.target.value === '' ? '' : Number(e.target.value))} placeholder="Ex: 40" className="w-full bg-surface-container-lowest border border-outline-variant/20 rounded-xl p-3 text-sm" />
+                        {typeof newEmpCargaHoraria === 'number' && newEmpCargaHoraria > cargaMaxima && (
+                          <p role="status" className="mt-1 text-[11px] font-bold text-error">Acima do limite legal de {cargaMaxima} h por semana. Ajuste o contrato quando puder.</p>
+                        )}
                       </div>
                     </div>
                     <div>
@@ -527,7 +553,8 @@ export function SupervisorEquipeTab({ employees, onAddEmployee, onDeleteEmployee
                       )}
                     </div>
                     <div>
-                      <p className="text-[11px] font-bold uppercase tracking-[0.15em] text-on-surface-variant mb-2">Dias de trabalho</p>
+                      <p className="text-[11px] font-bold uppercase tracking-[0.15em] text-on-surface-variant mb-1">Dias de trabalho</p>
+                      <p className="mb-2 text-[11px] text-on-surface-variant">{USO_DIAS_TRABALHO}</p>
                       <div className="grid grid-cols-4 gap-2">
                         {WEEK_DAYS.map((day) => (
                           <button
@@ -682,7 +709,7 @@ export function SupervisorEquipeTab({ employees, onAddEmployee, onDeleteEmployee
               <section aria-labelledby="escala-dias-titulo" className="space-y-3">
                 <div>
                   <h4 id="escala-dias-titulo" className="text-sm font-bold text-on-surface">Dias de trabalho de {selectedEmpForSchedule.name}</h4>
-                  <p className="text-xs text-on-surface-variant">Marque os dias da semana em que a pessoa trabalha. O horário de cada dia e ações em lote ficam na Grade de Escalas (RH).</p>
+                  <p className="text-xs text-on-surface-variant">{USO_DIAS_TRABALHO}</p>
                 </div>
                 <div className="grid grid-cols-4 gap-2">
                   {WEEK_DAYS.map((day) => (

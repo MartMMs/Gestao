@@ -1,8 +1,8 @@
 import { idEmpresa } from '../lib/contexto';
 import { Router } from 'express';
 import { prisma } from '../db';
-import { getUsuario, usuarioEhSupervisor, usuarioGerenciaAgenda, verificarSupervisorToken, verificarToken } from '../auth';
-import { HttpError, responderErro, type Notificar } from '../lib/http';
+import { getUsuario, quemAcessou, usuarioEhSupervisor, usuarioGerenciaAgenda, verificarSupervisorToken, verificarToken } from '../auth';
+import { HttpError, ipDoCliente, responderErro, type Notificar } from '../lib/http';
 import { transacaoComTravas, travarChave } from '../lib/transacao';
 import { registrarAuditoria } from '../lib/auditoria';
 import { clientesComAcessoSaude } from '../lib/privacidade';
@@ -156,6 +156,10 @@ export function createFormularioRouter(notificar: Notificar, notificarFormulario
       if (!(await veSaudeDoCliente(req, id))) return res.status(403).json({ erro: 'A ficha é visível só para a supervisão e para o profissional do atendimento.' });
       const fichas = await prisma.fichaPreenchida.findMany({
         where: { clienteId: id, vinculadaAoCliente: true }, orderBy: { preenchidoEm: 'desc' }, take: 50,
+      });
+      // Dado de saúde: o acesso fica gravado antes da resposta, na mesma trilha do histórico (sem registro, sem ficha)
+      await prisma.acessoHistoricoCliente.create({
+        data: { colaboradorId: quemAcessou(req), clienteId: id, ip: ipDoCliente(req), registros: fichas.length },
       });
       res.json(fichas.map((f) => ({ id: f.id, canal: f.canal, preenchidoEm: f.preenchidoEm, alertas: f.alertas, snapshot: lerSnapshot(f.snapshot) })));
     } catch (error) {

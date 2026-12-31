@@ -6,7 +6,7 @@ import { getUsuario, quemAcessou, usuarioEhSupervisor, usuarioGerenciaAgenda, ve
 import { HttpError, ipDoCliente, responderErro, type Notificar } from '../lib/http';
 import { transacaoComTravas, travarAgenda, travarAgendamento, travarChave } from '../lib/transacao';
 import { NOME_CLIENTE_REMOVIDO, clienteComMesmoNome, mensagemNomeDuplicado, travarNomeCliente } from '../lib/clientes';
-import { ORIGEM_COLABORADOR, ORIGEM_TOTEM, ORIGEM_TOTEM_CHECKIN, clientesComAcessoSaude, podeVerSaude, prepararAgendamento } from '../lib/privacidade';
+import { ORIGEM_COLABORADOR, ORIGEM_TOTEM, ORIGEM_TOTEM_CHECKIN, clientesComAcessoSaude, podeVerSaude, prepararAgendamento, registrarListaComSaude } from '../lib/privacidade';
 import { atendimentoSobrepostoDoCliente, avisoDeHabilidade, validarDisponibilidadeProfissional } from '../services/agendaService';
 import { buscarServicosPorNome } from '../services/servicoService';
 import { erroNomeCliente, limparTexto } from '../../shared/clientes';
@@ -422,7 +422,9 @@ export function createAgendamentosRouter(notificar: Notificar) {
         });
       }
       const acesso = await clientesComAcessoSaude(req);
-      res.json(agendamentos.map((ag) => prepararAgendamento(ag, req, acesso)));
+      const lista = agendamentos.map((ag) => prepararAgendamento(ag, req, acesso));
+      if (!clienteId) await registrarListaComSaude(req, 'lista:agenda', lista.filter((ag) => ag.observacoesSaude || ag.cliente?.observacao).map((ag) => ag.clienteId));
+      res.json(lista);
     } catch (error) {
       responderErro(res, error, 'Erro ao buscar agendamentos');
     }

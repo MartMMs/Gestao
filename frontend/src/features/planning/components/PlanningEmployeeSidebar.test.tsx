@@ -8,7 +8,7 @@ const comTurno: DiaEscala = { data: '2026-12-01', tipo: 'trabalho', horaInicio: 
 
 describe('resumo da CLT no painel lateral', () => {
   it('com todos os turnos definidos, diz que está dentro das regras', () => {
-    expect(avaliar(ana, [comTurno], '2026-12-')).toMatchObject({ conforme: true, incompleta: false, motivo: 'Escala dentro das regras da CLT' });
+    expect(avaliar(ana, [comTurno], '2026-12-')).toMatchObject({ conforme: true, incompleta: false, motivo: 'Nenhum alerta nas regras conferidas (11h entre turnos, folgas e horas da semana)' });
   });
 
   it('com dia sem turno, não afirma conformidade: pede o turno', () => {

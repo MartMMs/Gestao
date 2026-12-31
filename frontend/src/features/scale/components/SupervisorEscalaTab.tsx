@@ -387,7 +387,7 @@ export function SupervisorEscalaTab({ employees, appointments, services, clients
     const duracao = getDuration(app.services, services);
     const intervalo = (inicio: string) => `${inicio}–${minutosParaHorario(horarioParaMinutos(inicio) + duracao)}`;
     const dia = formatarDataBR(app.date);
-    return `${app.clientName}, ${dia}: de ${intervalo(app.time)} com ${nomeProfissional(app.assignedEmployeeId)} para ${intervalo(time)} com ${nomeProfissional(empId)}.`;
+    return `${app.clientName}, ${dia}: de ${intervalo(app.time)} com ${nomeProfissional(app.assignedEmployeeId)} para ${intervalo(time)} com ${nomeProfissional(empId)}.${estaDeFolga(dayStatusByEmployee.get(empId)) ? ' Este profissional está de folga na escala neste dia.' : ''}`;
   })();
 
   // Concluir, falta e reabrir mexem em faturamento, comissão e faltas: sempre com confirmação, esperando a resposta

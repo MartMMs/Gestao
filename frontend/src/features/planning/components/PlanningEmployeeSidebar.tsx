@@ -18,9 +18,9 @@ export const avaliar = (employee: Employee, dias: DiaEscala[], prefixoMes: strin
   return {
     employee,
     conforme: analise.conforme,
-    // Dia sem turno não tem horas: a regra das 44h e das 11h não tem o que conferir, então não dizemos que está conforme
+    // Dia sem turno não tem horas: o limite da semana e o das 11h não têm o que conferir, então não dizemos que está conforme
     incompleta: analise.conforme && analise.diasSemTurno > 0,
-    motivo: !analise.conforme ? analise.alertas.join(' ') : analise.diasSemTurno > 0 ? `Defina o turno de ${analise.diasSemTurno} dia(s) para conferir a CLT` : 'Escala dentro das regras da CLT',
+    motivo: !analise.conforme ? analise.alertas.join(' ') : analise.diasSemTurno > 0 ? `Defina o turno de ${analise.diasSemTurno} dia(s) para conferir a CLT` : 'Nenhum alerta nas regras conferidas (11h entre turnos, folgas e horas da semana)',
     horasMes: analise.horasMes,
     diasSemTurno: analise.diasSemTurno,
   };
@@ -43,7 +43,7 @@ export function PlanningEmployeeSidebar({ employees, selectedEmployeeId, onSelec
         <div>
           <h3 className="text-sm font-semibold text-on-surface leading-tight">Colaboradores ({resumos.length})</h3>
           <p className="text-[11px] text-on-surface-variant">
-            {resumos.length - comAlerta - incompletas} dentro da CLT • {comAlerta} com alerta{incompletas > 0 ? ` • ${incompletas} sem turno definido` : ''}
+            {resumos.length - comAlerta - incompletas} sem alerta • {comAlerta} com alerta{incompletas > 0 ? ` • ${incompletas} sem turno definido` : ''}
           </p>
         </div>
 

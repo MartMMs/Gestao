@@ -55,7 +55,7 @@ test('2. visitante abre /kore, cria a conta de teste e cai no painel com serviç
   await page.setViewportSize({ width: 1366, height: 900 });
   await page.goto('/kore');
   await expect(page.getByRole('heading', { level: 1 })).toContainText('sem horário duplicado');
-  await expect(page.getByRole('heading', { name: 'Planos sem letra miúda' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Planos e preços' })).toBeVisible();
   for (const plano of ['Solo', 'Start', 'Pro', 'Scale']) await expect(page.getByRole('heading', { name: plano, exact: true })).toBeVisible();
   await expect(page.getByRole('link', { name: /Ver agendamento ao vivo/ })).toHaveAttribute('target', '_blank');
   // WhatsApp é argumento de upgrade: só aparece nos cartões Pro e Scale

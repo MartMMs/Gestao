@@ -101,7 +101,7 @@ test.describe('RH — folgas', () => {
   });
 });
 
-test('6x1: segunda folga na mesma semana é recusada; trocar o domingo por trabalho libera', async ({ request }) => {
+test('6x1: segunda folga na semana é aceita, a terceira é recusada; trocar o domingo por trabalho libera', async ({ request }) => {
   const admin = await authHeaders(request, CONTAS.admin);
   const sufixo = Array.from({ length: 6 }, () => String.fromCharCode(97 + Math.floor(Math.random() * 26))).join('');
   const criado = await request.post(`${apiBase()}/colaboradores`, {
@@ -115,12 +115,14 @@ test('6x1: segunda folga na mesma semana é recusada; trocar o domingo por traba
   const domingo = somarDias(quarta, 4);
   const gravar = (data: string, tipo: string) => request.post(`${apiBase()}/escala/override`, { headers: admin, data: { colaboradorId: id, data, tipo, ...(tipo === 'trabalho' ? { turno: '08:00-17:00' } : {}) } });
   try {
-    const recusada = await gravar(quarta, 'folga');
+    expect((await gravar(quarta, 'folga')).status()).toBe(200);
+    const quinta = somarDias(quarta, 1);
+    const recusada = await gravar(quinta, 'folga');
     expect(recusada.status()).toBe(409);
-    expect((await recusada.json()).erro).toContain('uma folga por semana');
+    expect((await recusada.json()).erro).toContain('2 folgas por semana');
 
     expect((await gravar(domingo, 'trabalho')).ok()).toBeTruthy();
-    const aceita = await gravar(quarta, 'folga');
+    const aceita = await gravar(quinta, 'folga');
     expect(aceita.ok(), await aceita.text()).toBeTruthy();
   } finally {
     await request.delete(`${apiBase()}/colaboradores/${id}`, { headers: admin });

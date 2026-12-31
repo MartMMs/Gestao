@@ -1,6 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { DiaEscala } from '../../../utils/escalaCalculator';
-import { CARGA_SEMANAL_MAXIMA_HORAS } from '../../../utils/cltValidator';
 import { LEGENDA_CATEGORIAS, VISUAL_CATEGORIA, analisarMes, formatarHoras, turnoDoDia, visualDoDia } from '../utils/turnos';
 
 export interface CalendarioEscalaProps {
@@ -44,7 +43,7 @@ export function CalendarioEscala({
   month,
   hoje,
   dayRange,
-  cargaHorariaSemanal = 44,
+  cargaHorariaSemanal = 40,
   tipoEscala,
   colaboradorNome,
   colaboradorCargo,
@@ -187,7 +186,7 @@ export function CalendarioEscala({
               </span>
             </span>
             <span className={`font-semibold tabular-nums ${clt.carga.conforme ? 'text-on-surface' : 'text-error'}`}>
-              {tipoEscala === '12x36' ? 'Média' : 'Maior semana'}: {formatarHoras(clt.carga.cargaTotal)} (limite CLT {CARGA_SEMANAL_MAXIMA_HORAS}h)
+              {tipoEscala === '12x36' ? 'Média' : 'Maior semana'}: {formatarHoras(clt.carga.cargaTotal)} (limite legal {clt.carga.limite}h)
             </span>
           </div>
           <div className="flex items-center justify-between text-[11px] text-on-surface-variant">

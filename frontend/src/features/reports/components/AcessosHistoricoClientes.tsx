@@ -7,7 +7,7 @@ import { periodoRapido } from '../../../utils/periodos';
 
 const campo = 'bg-surface-container-low border border-outline-variant/30 text-sm rounded-xl h-10 px-3 text-on-surface';
 
-// Trilha LGPD: quem abriu o histórico de qual cliente (gravada em GET /agendamentos?clienteId=...)
+// Trilha LGPD: quem abriu o histórico ou a ficha de qual cliente (GET /agendamentos?clienteId=... e /clientes/:id/fichas); as listas entram uma vez por dia
 export function AcessosHistoricoClientes() {
   const { token } = useAuth();
   const { data: equipe = [] } = useEmployees(token);
@@ -20,8 +20,8 @@ export function AcessosHistoricoClientes() {
 
   return (
     <div className="bg-surface-container-lowest border border-outline-variant/10 rounded-3xl p-5">
-      <h3 className="text-sm font-bold uppercase tracking-widest text-on-surface-variant mb-1">Acessos ao histórico de clientes</h3>
-      <p className="text-xs text-on-surface-variant mb-3">Quem abriu o histórico de atendimentos de cada cliente, de qual IP e quando.</p>
+      <h3 className="text-sm font-bold uppercase tracking-widest text-on-surface-variant mb-1">Acessos ao histórico e à ficha de clientes</h3>
+      <p className="text-xs text-on-surface-variant mb-3">Quem abriu o histórico de atendimentos ou a ficha de saúde de cada cliente, de qual IP e quando. A agenda e a lista de clientes, que mostram observações, aparecem uma vez por dia para cada pessoa.</p>
 
       <form
         className="flex flex-wrap items-end gap-3 mb-3"
@@ -64,7 +64,7 @@ export function AcessosHistoricoClientes() {
                 <th className="py-1 pr-3 font-bold">Quem acessou</th>
                 <th className="py-1 pr-3 font-bold">Cliente</th>
                 <th className="py-1 pr-3 font-bold">IP</th>
-                <th className="py-1 font-bold text-right">Atendimentos vistos</th>
+                <th className="py-1 font-bold text-right">Itens vistos</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-outline-variant/10">

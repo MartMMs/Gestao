@@ -1,6 +1,7 @@
 import React, { useRef, useState } from 'react';
 import { horarioParaMinutos } from '@shared/agenda';
-import { CARGA_SEMANAL_MAXIMA_HORAS } from '@shared/clt';
+import { INICIO_DOIS_DESCANSOS, TEXTO_LIMITE_SEMANAL } from '@shared/clt';
+import { formatarDataBR } from '@shared/datasBR';
 import { useAddTurno, useDeleteTurno, useTurnos } from '../../../api';
 import { useAuth } from '../../../AuthContext';
 import { ConfirmDialog } from '../../../components/ConfirmDialog';
@@ -9,12 +10,12 @@ import { ConfirmDialog } from '../../../components/ConfirmDialog';
 // e o cadastro de turnos padrão (as opções ao editar um dia da escala)
 
 const REGRAS_ESCALA: Array<{ titulo: string; texto: string }> = [
-  { titulo: 'Escala 6x1', texto: 'Seis dias de trabalho e uma folga comum por semana (de segunda a domingo).' },
-  { titulo: 'Escala 5x1', texto: 'Cinco dias de trabalho e um dia de folga, em rodízio.' },
+  { titulo: 'Escala 6x1', texto: `Seis dias de trabalho e uma folga por semana. Desde ${formatarDataBR(INICIO_DOIS_DESCANSOS)} a lei pede duas: use só com acordo ou convenção coletiva, ou marque a segunda folga na grade.` },
+  { titulo: 'Escala 5x1', texto: 'Cinco dias de trabalho e um de folga, em rodízio. Tem semana com uma folga só: também depende de acordo ou convenção coletiva.' },
   { titulo: 'Escala 5x2', texto: 'Cinco dias de trabalho e dois dias livres na semana, em quaisquer dias.' },
   { titulo: 'Escala 12x36', texto: 'Doze horas de trabalho seguidas de trinta e seis horas de descanso.' },
   { titulo: 'Rotativo', texto: 'Revezamento entre três turnos ao longo dos dias.' },
-  { titulo: 'Limite semanal', texto: `No máximo ${CARGA_SEMANAL_MAXIMA_HORAS} horas por semana; acima disso o RH mostra como hora extra.` },
+  { titulo: 'Limite semanal', texto: `${TEXTO_LIMITE_SEMANAL}. Acima disso o RH mostra como hora extra.` },
   { titulo: 'Feriados e ausências', texto: 'Feriados, férias, atestados e afastamentos do RH não contam como a folga da semana.' },
   { titulo: 'Horário de cada um', texto: 'O horário de trabalho do cadastro vale nos dias de trabalho; o ajuste feito num dia específico tem prioridade.' },
 ];

@@ -398,9 +398,12 @@ export function aplicarAjusteEscala(dia: DiaEscala, ajuste?: AjusteEscala | null
 /** Ausências registradas no RH: viram folga na escala, mas não são o descanso semanal */
 export const MOTIVOS_AUSENCIA = ['Férias', 'Atestado médico', 'Afastamento'] as const;
 
-// 6x1: um descanso por semana (segunda a domingo). Feriado e ausência não contam. 5x2 não tem teto aqui: as duas
-// folgas podem cair em quaisquer dias da semana
-const LIMITE_FOLGAS_POR_SEMANA: Partial<Record<TipoEscala, number>> = { '6x1': 1 };
+/** Dias marcados no cadastro quando ninguém escolhe outros: os do contrato (5x2 folga no sábado e no domingo) */
+export const diasDeTrabalhoPadrao = (tipo?: string | null) => (tipo === '5x2' ? '1,2,3,4,5' : '1,2,3,4,5,6');
+
+// 6x1: aceita os dois descansos por semana (segunda a domingo) que a EC 141/2026 pede; a terceira folga é engano de
+// quem monta a escala. Feriado e ausência não contam. 5x2 não tem teto aqui: as folgas caem em quaisquer dias
+const LIMITE_FOLGAS_POR_SEMANA: Partial<Record<TipoEscala, number>> = { '6x1': 2 };
 export const limiteFolgasPorSemana = (tipo: string | null | undefined) => LIMITE_FOLGAS_POR_SEMANA[tipo as TipoEscala];
 
 /** Ausência do RH pelo começo da observação: "Férias – 2ª parcela" continua sendo férias */

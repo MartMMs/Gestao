@@ -5,7 +5,7 @@ import { getUsuario, usuarioEhSupervisor, usuarioGerenciaAgenda, verificarSuperv
 import { HttpError, responderErro, type Notificar } from '../lib/http';
 import { NOME_CLIENTE_REMOVIDO, clienteComMesmoNome, mensagemNomeDuplicado, travarNomeCliente } from '../lib/clientes';
 import { transacaoComTravas, travarChave } from '../lib/transacao';
-import { clientesComAcessoSaude, prepararCliente } from '../lib/privacidade';
+import { clientesComAcessoSaude, prepararCliente, registrarListaComSaude } from '../lib/privacidade';
 import { registrarAuditoria } from '../lib/auditoria';
 import {
   CODIGO_ANAMNESE_OBRIGATORIA,
@@ -81,8 +81,9 @@ export function createClientesRouter(notificar: Notificar) {
       const alertas = new Map([...porCliente].map(([id, lista]) => [id, alertasVigentes(lista)]));
       const comAviso = <T extends { id: string; observacao: string | null }>(c: T, original: { observacao: string | null }, acessoSaude: boolean) =>
         ({ ...c, temAnamnese: temFichaAnamnese(original.observacao) || alertas.has(c.id), acessoSaude, alertasClinicos: acessoSaude ? alertas.get(c.id) ?? [] : [] });
-      if (!meus) return res.json(filtrados.map((c) => comAviso(c, c, true)));
-      res.json(filtrados.map((c) => comAviso(prepararCliente(c, req, meus.has(c.id)), c, meus.has(c.id))));
+      const lista = filtrados.map((c) => (meus ? comAviso(prepararCliente(c, req, meus.has(c.id)), c, meus.has(c.id)) : comAviso(c, c, true)));
+      await registrarListaComSaude(req, 'lista:clientes', lista.filter((c) => c.observacao || c.alertasClinicos.length > 0).map((c) => c.id));
+      res.json(lista);
     } catch (error) {
       responderErro(res, error, 'Erro ao buscar clientes');
     }
@@ -97,7 +98,8 @@ export function createClientesRouter(notificar: Notificar) {
     for (const nome of [...new Set(lista.map((d) => normalizarNome(d.nome)))].sort()) await travarNomeCliente(tx, nome);
     for (const cpf of [...new Set(lista.flatMap((d) => (d.cpf ? [d.cpf] : [])))].sort()) await travarChave(tx, `cliente-cpf:${cpf}`);
     const existentes = await tx.cliente.findMany({ where: { removidoEm: null }, select: { nome: true, cpf: true, codigo: true } });
-    const { erros } = validarImportacao(lista, existentes);
+    // O nascimento já chega convertido em Date (lerDataNascimento): aqui só se confere nome e CPF repetidos
+    const { erros } = validarImportacao(lista.map((c) => ({ ...c, dataNascimento: undefined })), existentes);
     if (erros.length) throw new HttpError(409, erros[0].mensagem);
     const criados = await tx.cliente.createManyAndReturn({ data: lista.map((d) => ({ ...d, observacao })) });
     if (depois) await depois(tx, criados);

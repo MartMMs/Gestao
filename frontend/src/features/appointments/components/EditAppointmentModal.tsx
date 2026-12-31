@@ -16,6 +16,7 @@ import { useAuth } from '../../../AuthContext';
 import { formatPhone } from '../../../utils/formatters';
 import { useFormDraft } from '../../../hooks/useFormDraft';
 import { SeloAlertaClinico } from '../../../components/FichaFormulario';
+import { AvisoFolgaNaEscala } from './AvisoFolgaNaEscala';
 
 export interface EditAppointmentModalProps {
   appointment: Appointment;
@@ -347,6 +348,7 @@ export function EditAppointmentModal({ appointment, employees, services, appoint
         detailsPlaceholder={editingAppointment.observacaoOculta ? 'Observações protegidas: só quem tem acesso à ficha de saúde deste cliente vê e altera.' : undefined}
         disabled={encerrado}
       />
+      {!encerrado && <AvisoFolgaNaEscala colaboradorId={editingAppointment.assignedEmployeeId} data={editingAppointment.date} />}
     </ModalFormulario>
     <ConfirmDialog
       open={Boolean(trocaDeCadastro)}

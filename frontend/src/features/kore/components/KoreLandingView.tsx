@@ -24,15 +24,15 @@ const CAMPO = 'mt-1 w-full min-h-11 rounded-md border border-[var(--k-borda)] bg
 
 const DIFERENCIAIS = [
   { icone: 'event_available', titulo: 'Zero agendamento duplicado', texto: 'Cada horário é travado na hora de gravar. Dois atendentes (ou o cliente pelo link) nunca marcam o mesmo horário do mesmo profissional.' },
-  { icone: 'shield', titulo: 'Link de agendamento anti-trote', texto: 'Verificação anti-robô, limite por número e bloqueio silencioso de quem marca e não aparece.' },
-  { icone: 'health_and_safety', titulo: 'LGPD com anamnese segura', texto: 'Consentimento registrado com data e versão, ficha visível só para quem atende e histórico de quem acessou cada cliente.' },
-  { icone: 'groups', titulo: 'Modo Solo ou Equipe', texto: 'Trabalha sozinho? Uma tela simples. Tem equipe? Escala 6x1, folgas, trocas de turno e comissões.' },
+  { icone: 'shield', titulo: 'Link de agendamento anti-trote', texto: 'Cada número tem limite de reservas, e você tira do link quem marca e não aparece.' },
+  { icone: 'health_and_safety', titulo: 'LGPD com anamnese segura', texto: 'Consentimento registrado com data e versão, ficha de saúde que a recepção não lê e registro de quem abriu a de cada cliente.' },
+  { icone: 'groups', titulo: 'Modo Solo ou Equipe', texto: 'Trabalha sozinho? Uma tela simples. Tem equipe? Escala, folgas, trocas de turno e comissões.' },
 ];
 
 const FAQ = [
-  { p: 'Precisa de cartão para testar?', r: 'Não. Você cria a conta com e-mail e WhatsApp e usa tudo por 14 dias. Para continuar depois, escolhe um plano.' },
+  { p: 'Precisa de cartão para testar?', r: 'Não. Você cria a conta com e-mail e WhatsApp e testa por 14 dias a agenda, o link de agendamento, a equipe e os relatórios. Os lembretes por WhatsApp são liberados à parte. Para continuar depois, escolhe um plano.' },
   { p: 'Funciona no celular?', r: 'Sim. O painel e o link de agendamento funcionam no navegador do celular, do computador ou de um tablet na recepção, sem instalar nada.' },
-  { p: 'Meus dados ficam isolados dos de outras empresas?', r: 'Sim. Cada empresa tem seus dados separados no próprio banco de dados, e ninguém de outra empresa consegue vê-los. Você é a controladora dos dados dos seus clientes; o Kore só opera o sistema para você.' },
+  { p: 'Meus dados ficam isolados dos de outras empresas?', r: 'Sim. Cada empresa só lê os próprios dados, e quem garante essa separação é o banco de dados, não só a tela. Você é a controladora dos dados dos seus clientes; o Kore só opera o sistema para você.' },
   { p: 'Posso cancelar quando quiser?', r: 'Sim, sem multa e sem fidelidade. Antes de sair, você pode pedir a exportação dos seus dados.' },
 ];
 
@@ -40,8 +40,8 @@ const ORDEM_PLANOS = ['solo', 'start', 'pro', 'scale'] as const;
 // Entrada (Solo/Start) focada em agenda e organização; WhatsApp é argumento de upgrade (ativado pelo /master)
 const RECURSOS_EXTRAS: Record<(typeof ORDEM_PLANOS)[number], string[]> = {
   solo: ['Modo Solo: uma tela simples para quem atende sozinho'],
-  start: ['Equipe, escala 6x1 e folgas'],
-  pro: ['Equipe, escala 6x1 e comissões', 'Lembretes automáticos por WhatsApp*'],
+  start: ['Equipe, escala, folgas e comissões'],
+  pro: ['Tudo do Start', 'Lembretes automáticos por WhatsApp*'],
   scale: ['Tudo do Pro para equipes grandes', 'Lembretes automáticos por WhatsApp*'],
 };
 
@@ -142,7 +142,7 @@ function Planos({ info, onComecar }: { info?: InfoPublica; onComecar: () => void
   return (
     <section aria-labelledby="planos-titulo" className="mx-auto max-w-6xl px-5 py-16">
       <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
-        <h2 id="planos-titulo" className="text-2xl font-semibold tracking-tight">Planos sem letra miúda</h2>
+        <h2 id="planos-titulo" className="text-2xl font-semibold tracking-tight">Planos e preços</h2>
         <p className="text-sm font-medium text-[var(--k-acento)]">Todos com {info?.diasTrial ?? 14} dias grátis, sem cartão</p>
       </div>
       <ul className="mt-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">

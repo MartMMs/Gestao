@@ -607,14 +607,16 @@ export const useDeleteAppointment = (token: string | null) => {
 // COLABORADORES
 // =======================
 // Histórico completo de um cliente, buscado só quando o histórico é aberto.
-// A chave começa com 'appointments' para ser invalidada junto com a agenda.
+// Como a ficha (useFichasCliente): cada busca fica registrada na trilha, então a chave não segue o tempo real da agenda.
 export const useClientAppointments = (token: string | null, clientId: string | null) => useQuery({
-  queryKey: ['appointments', 'cliente', clientId],
+  queryKey: ['historico-cliente', clientId],
   queryFn: async () => {
     const appointments = await fetchApi(`/agendamentos?clienteId=${encodeURIComponent(clientId || '')}`, token);
     return Array.isArray(appointments) ? appointments.map(normalizeAppointment) : [];
   },
   enabled: !!token && !!clientId,
+  staleTime: Infinity,
+  gcTime: 0,
 });
 
 export const useEmployees = (token: string | null) => useQuery({
@@ -1061,10 +1063,14 @@ export const useSalvarFichaRecepcao = (token: string | null) => {
   });
 };
 
+// Cada busca fica registrada na trilha de acesso (dado de saúde): uma por abertura da ficha. Por isso a chave fica fora
+// de 'clients' (o tempo real rebuscaria a cada mudança na agenda) e nada fica guardado depois de fechar
 export const useFichasCliente = (token: string | null, clienteId: string | null) => useQuery<FichaDoCliente[]>({
-  queryKey: ['clients', 'fichas', clienteId],
+  queryKey: ['fichas-cliente', clienteId],
   queryFn: () => fetchApi(`/clientes/${clienteId}/fichas`, token),
   enabled: !!token && !!clienteId,
+  staleTime: Infinity,
+  gcTime: 0,
 });
 
 export const useSalvarFichaCliente = (token: string | null) => {
@@ -1072,7 +1078,10 @@ export const useSalvarFichaCliente = (token: string | null) => {
   return useMutation({
     mutationFn: ({ clienteId, respostas }: { clienteId: string; respostas: Record<string, ValorResposta> }) =>
       fetchApi(`/clientes/${clienteId}/fichas`, token, { method: 'POST', body: JSON.stringify({ respostas }) }) as Promise<FichaDoCliente>,
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['clients'] }),
+    onSuccess: (nova, { clienteId }) => {
+      queryClient.setQueryData<FichaDoCliente[]>(['fichas-cliente', clienteId], (atuais) => atuais && [nova, ...atuais]);
+      return queryClient.invalidateQueries({ queryKey: ['clients'] });
+    },
   });
 };
 

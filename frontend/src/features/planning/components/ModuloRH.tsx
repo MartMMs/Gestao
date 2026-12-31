@@ -7,13 +7,14 @@ import { useRemoverAusencia } from '../../../api';
 import { useAuth } from '../../../AuthContext';
 import { ConfirmDialog } from '../../../components/ConfirmDialog';
 import { useModal } from '../../../hooks/useModal';
-import { horasExtrasNoMes, CARGA_SEMANAL_MAXIMA_HORAS } from '../../../utils/cltValidator';
+import { horasExtrasNoMes } from '../../../utils/cltValidator';
 import type { DiaEscala } from '../../../utils/escalaCalculator';
 import type { usePlanejamentoEscala } from '../hooks/usePlanejamentoEscala';
 import { analisarMes, formatarHoras } from '../utils/turnos';
 import { corrigirViolacoesClt } from '../utils/modelosEscala';
 import { csvHorasPrevistas } from '../utils/horasPrevistasCsv';
 import { baixarArquivo } from '../../../utils/baixarArquivo';
+import { TEXTO_LIMITE_SEMANAL } from '@shared/clt';
 import { MOTIVOS_AUSENCIA, ehAusencia } from '@shared/escala';
 
 
@@ -50,6 +51,7 @@ export function ModuloRH({ planejamento, onSaveScaleOverride, onReplicateScaleDa
     selectedScaleMonthLabel,
     proporAjustes,
     suggestedPlanningKeys,
+    todayStr,
     setSelectedScaleEmployeeId,
     ajustesSalvos,
     setErrorMessage,
@@ -77,9 +79,9 @@ export function ModuloRH({ planejamento, onSaveScaleOverride, onReplicateScaleDa
       setErrorMessage('Já existe uma proposta não gravada para este colaborador. Confirme ou descarte antes de pedir outra.');
       return;
     }
-    const ajustes = corrigirViolacoesClt(empId, escalas.get(empId) || [], prefixoMes, tipoEscala);
+    const ajustes = corrigirViolacoesClt(empId, escalas.get(empId) || [], prefixoMes, todayStr, tipoEscala);
     if (ajustes.length === 0) {
-      setErrorMessage('Não há correção automática para este caso (ex.: média da 12x36). Ajuste os turnos na grade.');
+      setErrorMessage('Não há correção automática para este caso (ex.: dias que já passaram ou média da 12x36). Ajuste os turnos na grade.');
       return;
     }
     proporAjustes(ajustes);
@@ -171,6 +173,7 @@ export function ModuloRH({ planejamento, onSaveScaleOverride, onReplicateScaleDa
               </button>
             </header>
             <div className="flex-1 overflow-y-auto p-4 space-y-3">
+              <p className="text-xs text-on-surface-variant">Confere as 11h entre turnos, as folgas e as horas da semana. Não substitui o contador ou o advogado: veja também a convenção coletiva da categoria.</p>
               {semTurnoDefinido.length > 0 && (
                 <p className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-sm text-amber-800 dark:text-amber-300">
                   Conferência incompleta: há dias de trabalho sem turno definido para {semTurnoDefinido.join(', ')}. Sem o horário não dá para conferir as horas da semana nem o descanso entre jornadas.
@@ -201,7 +204,7 @@ export function ModuloRH({ planejamento, onSaveScaleOverride, onReplicateScaleDa
   );
 }
 
-// Horas previstas pela escala do mês: normais até 44h por semana, o que passa disso é extra
+// Horas previstas pela escala do mês: normais até o limite legal da semana, o que passa disso é extra
 function HorasPrevistas({ analises, escalas, prefixoMes, mes, mesLabel, onMes }: {
   analises: Array<{ emp: { id: string; name: string; cargo?: string }; analise: ReturnType<typeof analisarMes> }>;
   escalas: Map<string, DiaEscala[]>;
@@ -220,7 +223,7 @@ function HorasPrevistas({ analises, escalas, prefixoMes, mes, mesLabel, onMes }:
       <header className="p-4 border-b border-outline-variant/15 flex flex-wrap items-end justify-between gap-3">
         <div>
           <h2 className="text-base font-bold text-on-surface">Horas Previstas · {mesLabel}</h2>
-          <p className="text-xs text-on-surface-variant">Horas previstas pela escala (sem marcação de ponto). Extra = o que passa de {CARGA_SEMANAL_MAXIMA_HORAS}h na semana.</p>
+          <p className="text-xs text-on-surface-variant">Horas previstas pela escala (sem marcação de ponto). Extra = o que passa do limite legal da semana: {TEXTO_LIMITE_SEMANAL}.</p>
         </div>
         <div className="flex items-center gap-2">
           <label className="sr-only" htmlFor="horas-previstas-mes">Mês</label>

@@ -12,6 +12,7 @@ import { FichaAnamneseModal } from '../../../components/FichaAnamneseModal';
 import { FichaNovaModal, usePerguntasDaFicha } from '../../../components/FichaNovaModal';
 import { temRespostas } from '@shared/formularioAnamnese';
 import { AvisoCliente } from '../../../components/AvisoCliente';
+import { AvisoFolgaNaEscala } from './AvisoFolgaNaEscala';
 import { SeloAlertaClinico } from '../../../components/FichaFormulario';
 import { MENSAGEM_ANAMNESE_OBRIGATORIA } from '@shared/anamnese';
 import { useAuth } from '../../../AuthContext';
@@ -758,6 +759,7 @@ export function BookingModal({ receptionDate, initialTime, initialEmpId, clients
             )}
           />
         )}
+        {canShowBookingDetails && bookEmp && <AvisoFolgaNaEscala colaboradorId={bookEmp} data={bookDate} />}
         {canShowBookingDetails && semHabilidade.has(bookEmp) && (
           <p role="status" className="rounded-xl border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-on-surface">
             Este profissional não tem a habilidade exigida pelo serviço. A agenda permite (exigência só no totem), mas confira antes de confirmar.

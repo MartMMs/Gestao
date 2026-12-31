@@ -1,7 +1,7 @@
 import type { ScaleOverridePayload } from '../../../api';
 import { gerarEscalaComRegras, type DiaEscala } from '../../../utils/escalaCalculator';
 import { turnoDoDia } from './turnos';
-import { CARGA_SEMANAL_MAXIMA_HORAS, analisarInterjornadaEscala, analisarSetimoDiaConsecutivo, horasDoDia, horasPorSemana, inicioDaSemana } from '../../../utils/cltValidator';
+import { analisarInterjornadaEscala, analisarSetimoDiaConsecutivo, horasDoDia, horasPorSemana, inicioDaSemana, limiteDaSemana, semanasSemDoisDescansos } from '../../../utils/cltValidator';
 
 // Modelos rápidos da Grade de Escalas. Devolvem só os dias que mudam; quem chama propõe e o supervisor confirma
 
@@ -57,16 +57,23 @@ export function preencher12x36(colaboradorId: string, atual: DiaEscala[]): Scale
 }
 
 
-// Primeiro dia do mês que precisa virar folga: quebra de interjornada, 7º dia seguido ou semana acima de 44h
-function proximaViolacao(escala: DiaEscala[], prefixoMes: string, tipoEscala?: string): string | null {
-  const interjornada = analisarInterjornadaEscala(escala).violacoes.find((v) => v.dataTurnoAtual.startsWith(prefixoMes));
+// Primeiro dia do mês, de hoje em diante (o servidor não muda dia passado), que precisa virar folga: quebra de interjornada, 7º dia seguido, semana sem as duas
+// folgas ou acima do limite de horas
+function proximaViolacao(escala: DiaEscala[], prefixoMes: string, hoje: string, tipoEscala?: string): string | null {
+  const mudavel = (data: string) => data.startsWith(prefixoMes) && data >= hoje;
+  const interjornada = analisarInterjornadaEscala(escala).violacoes.find((v) => mudavel(v.dataTurnoAtual));
   if (interjornada) return interjornada.dataTurnoAtual;
-  const setimo = analisarSetimoDiaConsecutivo(escala).violacoes.find((v) => v.data.startsWith(prefixoMes));
+  const setimo = analisarSetimoDiaConsecutivo(escala).violacoes.find((v) => mudavel(v.data));
   if (setimo) return setimo.data;
   if (tipoEscala === '12x36') return null; // 12x36 é medida pela média (art. 59-A): tirar um plantão não é a correção certa
   const porSemana = horasPorSemana(escala);
+  const semDescanso = new Set(semanasSemDoisDescansos(escala));
   const ultimoDaSemanaEstourada = escala
-    .filter((dia) => dia.data.startsWith(prefixoMes) && horasDoDia(dia) > 0 && (porSemana.get(inicioDaSemana(dia.data)) ?? 0) > CARGA_SEMANAL_MAXIMA_HORAS)
+    .filter((dia) => {
+      if (!mudavel(dia.data) || dia.tipo !== 'trabalho') return false;
+      const semana = inicioDaSemana(dia.data);
+      return semDescanso.has(semana) || (horasDoDia(dia) > 0 && (porSemana.get(semana) ?? 0) > limiteDaSemana(semana));
+    })
     .map((dia) => dia.data)
     .sort()
     .pop();
@@ -77,11 +84,11 @@ function proximaViolacao(escala: DiaEscala[], prefixoMes: string, tipoEscala?: s
  * "Propor folgas na grade" do painel de conformidade: põe folga no dia de cada violação da CLT do mês, uma por vez, até a
  * escala (com os meses vizinhos) ficar conforme. Devolve só os dias que mudam; o supervisor confirma a proposta.
  */
-export function corrigirViolacoesClt(colaboradorId: string, escala: DiaEscala[], prefixoMes: string, tipoEscala?: string): ScaleOverridePayload[] {
+export function corrigirViolacoesClt(colaboradorId: string, escala: DiaEscala[], prefixoMes: string, hoje: string, tipoEscala?: string): ScaleOverridePayload[] {
   let atual = escala;
   const folgas = new Set<string>();
   for (let passo = 0; passo < 31; passo += 1) {
-    const data = proximaViolacao(atual, prefixoMes, tipoEscala);
+    const data = proximaViolacao(atual, prefixoMes, hoje, tipoEscala);
     if (!data || folgas.has(data)) break;
     folgas.add(data);
     atual = atual.map((dia) => (dia.data === data ? { ...dia, tipo: 'folga', turno: undefined, horaInicio: undefined, horaFim: undefined } : dia));

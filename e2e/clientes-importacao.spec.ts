@@ -21,9 +21,9 @@ test.describe('Clientes — cadastro e importação', () => {
       expect((await request.post(`${apiBase()}/clientes`, { headers: admin, data: { nome: '<b>x</b>' } })).status()).toBe(400);
       expect((await request.post(`${apiBase()}/clientes`, { headers: admin, data: { nome, email: 'nao-e-email' } })).status()).toBe(400);
 
-      const criado = await request.post(`${apiBase()}/clientes`, { headers: admin, data: { nome, cpf, telefone: '(11) 98765-4321', email: 'Teste@Exemplo.com' } });
+      const criado = await request.post(`${apiBase()}/clientes`, { headers: admin, data: { nome, cpf, telefone: '(11) 98765-4321', email: 'Teste@Exemplo.com', dataNascimento: '1990-05-17' } });
       expect(criado.status(), await criado.text()).toBe(201);
-      expect(await criado.json()).toMatchObject({ nome, cpf, telefone: '11987654321', email: 'teste@exemplo.com' });
+      expect(await criado.json()).toMatchObject({ nome, cpf, telefone: '11987654321', email: 'teste@exemplo.com', dataNascimento: expect.stringMatching(/^1990-05-17/) });
 
       expect((await request.post(`${apiBase()}/clientes`, { headers: admin, data: { nome: nome.toUpperCase() } })).status()).toBe(409);
       expect((await request.post(`${apiBase()}/clientes`, { headers: admin, data: { nome: nomeClienteTeste('Outro'), cpf } })).status()).toBe(409);

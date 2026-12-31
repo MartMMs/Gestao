@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { PrismaClient } from '@prisma/client';
 import { CONTAS, descartarAlteracoes, janelaDescartar, apagarColaboradorDeTeste, apiBase, authHeaders, loginPelaTela, postLogin } from './credenciais';
 
 /**
@@ -106,6 +107,44 @@ test.describe('Modais e cadastro de profissional', () => {
       const equipe = (await (await request.get(`${apiBase()}/colaboradores`, { headers: await authHeaders(request, CONTAS.admin) })).json()) as Array<{ email: string }>;
       expect(equipe.some((c) => c.email === email)).toBe(true);
     } finally {
+      await apagarColaboradorDeTeste(request, email);
+    }
+  });
+
+  test('dias marcados acompanham o tipo de escala; contrato acima do limite legal não trava o resto do cadastro', async ({ page, request }) => {
+    test.skip(!process.env.E2E_DATABASE_URL, 'precisa do banco de testes');
+    const sufixo = Math.random().toString(36).slice(2, 8);
+    const email = `contrato44.${sufixo}@teste.com`;
+    const admin = await authHeaders(request, CONTAS.admin);
+    const criado = await request.post(`${apiBase()}/colaboradores`, {
+      headers: admin, data: { nome: `Contrato Antigo ${sufixo}`, email, senha: `Provisoria!${sufixo}9`, cargo: 'Massagista', tipoEscala: '6x1' },
+    });
+    expect(criado.status(), await criado.text()).toBe(201);
+    const { id } = await criado.json();
+    const db = new PrismaClient({ datasourceUrl: process.env.E2E_DATABASE_URL });
+    try {
+      // 44 h era o limite antes de 16/12/2026: a API não aceita mais gravar, mas há contratos assim
+      await db.colaborador.update({ where: { id }, data: { cargaHorariaSemanal: 44 } });
+      await page.reload();
+      await page.getByRole('button', { name: /Acessar Módulo RH/i }).click({ timeout: 5_000 }).catch(() => {}); // já reabre no RH
+      await page.getByRole('button', { name: /Profissionais e Cargos/i }).click();
+      await page.getByLabel('Buscar profissional').fill(email);
+      await page.getByRole('button', { name: /Editar/i }).first().click();
+      const modal = page.getByRole('dialog', { name: /Editar/i });
+      const sabado = modal.getByRole('button', { name: 'SÁB', exact: true });
+      await expect(sabado).toHaveAttribute('aria-pressed', 'true');
+      await modal.getByLabel('Tipo de escala').selectOption('5x2');
+      await expect(sabado).toHaveAttribute('aria-pressed', 'false');
+      await expect(modal.getByText(/Acima do limite legal/)).toBeVisible();
+      await modal.getByLabel('Cargo', { exact: true }).fill('Massagista Sênior');
+      await modal.getByRole('button', { name: /Salvar|Atualizar/i }).click();
+      await expect(modal).toBeHidden();
+      expect(await db.colaborador.findUnique({ where: { id }, select: { cargo: true, cargaHorariaSemanal: true, tipoEscala: true, diasTrabalho: true } }))
+        .toEqual({ cargo: 'Massagista Sênior', cargaHorariaSemanal: 44, tipoEscala: '5x2', diasTrabalho: '1,2,3,4,5' });
+      // Outro valor acima do limite continua recusado
+      expect((await request.put(`${apiBase()}/colaboradores/${id}`, { headers: admin, data: { cargaHorariaSemanal: 43 } })).status()).toBe(400);
+    } finally {
+      await db.$disconnect();
       await apagarColaboradorDeTeste(request, email);
     }
   });

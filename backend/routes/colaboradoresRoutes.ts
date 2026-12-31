@@ -2,7 +2,9 @@ import { metaDaEmpresa } from '../services/tenantService';
 import { cabeMaisProfissional } from '../services/planoService';
 import { CODIGO_LIMITE_PROFISSIONAIS, CODIGO_PROPRIETARIO_PROTEGIDO } from '../../shared/codigosErro';
 import { idEmpresa } from '../lib/contexto';
-import { formatarDataBR } from '../../shared/datasBR';
+import { diaISODe, formatarDataBR } from '../../shared/datasBR';
+import { limiteSemanalHoras } from '../../shared/clt';
+import { diasDeTrabalhoPadrao } from '../../shared/escala';
 import { Router, Request } from 'express';
 import { Prisma } from '@prisma/client';
 import bcrypt from 'bcryptjs';
@@ -93,15 +95,15 @@ const LIMITE_ESPECIALIDADE = 100;
 
 const TIPOS_ESCALA = ['6x1', '5x2', '5x1', '12x36', 'rotativo'];
 const DIAS_TRABALHO_REGEX = /^[0-6](,[0-6]){0,6}$/;
-// Limites por campo: carga semanal até 44h (CLT) e no máximo 5 domingos num mês
-const LIMITES_NUMERICOS = {
+// Limites por campo: carga semanal até o limite legal de hoje e no máximo 5 domingos num mês
+const limitesNumericos = (cargaMaxima: number) => ({
   folgasDomingoNoMes: { min: 0, max: 5, rotulo: 'Folgas aos domingos no mês', faixa: 'entre 0 e 5' },
-  cargaHorariaSemanal: { min: 1, max: 44, rotulo: 'Carga horária semanal', faixa: 'entre 1 e 44 horas' },
-} as const;
+  cargaHorariaSemanal: { min: 1, max: cargaMaxima, rotulo: 'Carga horária semanal', faixa: `entre 1 e ${cargaMaxima} horas` },
+});
 
 // Campos opcionais de escala/cargo aceitos na criação e na edição. Valor inválido é recusado (400) em vez de
 // ignorado: antes o salvamento dizia "sucesso" e o valor digitado se perdia.
-const lerCamposEscala = (body: Record<string, unknown>) => {
+const lerCamposEscala = (body: Record<string, unknown>, cargaGravada?: number | null) => {
   const dados: Record<string, unknown> = {};
   if (body.diasTrabalho !== undefined) {
     const dias = typeof body.diasTrabalho === 'string' ? body.diasTrabalho.replace(/\s/g, '') : '';
@@ -128,9 +130,11 @@ const lerCamposEscala = (body: Record<string, unknown>) => {
   if (typeof body.especialidade === 'string') dados.especialidade = body.especialidade.trim().slice(0, LIMITE_ESPECIALIDADE);
   for (const campo of ['folgasDomingoNoMes', 'cargaHorariaSemanal'] as const) {
     if (body[campo] === undefined) continue;
-    const limite = LIMITES_NUMERICOS[campo];
+    const limite = limitesNumericos(limiteSemanalHoras(diaISODe(new Date())))[campo];
     // null, booleanos e textos como " 40", "4e1" ou "0x28" não viram número: só dígitos
     const numero = typeof body[campo] === 'number' || (typeof body[campo] === 'string' && /^\d{1,2}$/.test(body[campo] as string)) ? Number(body[campo]) : NaN;
+    // Contrato de antes da lei (44 h) reenviado igual não impede de salvar o resto do cadastro; valor novo segue o limite
+    if (campo === 'cargaHorariaSemanal' && numero === cargaGravada) continue;
     if (!Number.isInteger(numero) || numero < limite.min || numero > limite.max) {
       throw new HttpError(400, `${limite.rotulo} deve ser um número inteiro ${limite.faixa}.`);
     }
@@ -216,10 +220,10 @@ export function createColaboradoresRouter(eventos: Eventos) {
         if (PAPEIS_ATENDIMENTO.includes(papel)) await garantirVagaNoPlano(tx);
         return tx.colaborador.create({
         data: {
-          tipoEscala: '6x1',
+          tipoEscala: '5x2', // as duas folgas por semana da EC 141/2026
           folgasDomingoNoMes: 2,
           cargaHorariaSemanal: 40,
-          diasTrabalho: '1,2,3,4,5,6',
+          diasTrabalho: diasDeTrabalhoPadrao((camposEscala.tipoEscala as string | undefined) ?? '5x2'),
           cargo: especialidade,
           ...camposEscala,
           especialidade,
@@ -254,7 +258,7 @@ export function createColaboradoresRouter(eventos: Eventos) {
         return res.status(403).json({ erro: 'Apenas administradores podem alterar contas de supervisores ou administradores.' });
       }
 
-      const dados: Record<string, unknown> = lerCamposEscala(req.body);
+      const dados: Record<string, unknown> = lerCamposEscala(req.body, alvo.cargaHorariaSemanal);
       // A tela só mostra o cargo: a especialidade (rótulo da lista e do totem) acompanha quando era o próprio cargo ou
       // a conta não tinha cargo (contas antigas, cujo formulário mostra a especialidade como cargo). Especialidade
       // diferente, gravada de propósito, fica

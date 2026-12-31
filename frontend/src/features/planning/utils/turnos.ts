@@ -2,11 +2,11 @@ import { formatarDataBR } from '@shared/datasBR';
 import { TURNO_REGEX, horarioParaMinutos } from '@shared/agenda';
 import { horaInicialDoTurno, separarTurno, type DiaEscala } from '../../../utils/escalaCalculator';
 import {
-  CARGA_SEMANAL_MAXIMA_HORAS,
   analisarConformidadeCLT,
   analisarInterjornadaEscala,
   analisarSetimoDiaConsecutivo,
   horasDoDia,
+  mensagemSemDoisDescansos,
 } from '../../../utils/cltValidator';
 
 // Regras de exibição de turno da Grade de Escalas, num lugar só (calendário, linha do tempo, painel e modal do dia)
@@ -95,18 +95,19 @@ export function analisarMes(escala: DiaEscala[], prefixoMes: string, tipoEscala?
   const ultimo = datas[datas.length - 1] ?? primeiro;
   const inicioSemanas = deslocarData(primeiro, -((new Date(`${primeiro}T12:00:00Z`).getUTCDay() + 6) % 7));
   const fimSemanas = deslocarData(ultimo, (7 - new Date(`${ultimo}T12:00:00Z`).getUTCDay()) % 7);
-  const carga = analisarConformidadeCLT(
+  const { cargaSemanal: carga, descansoRemunerado: { semanasSemDoisDescansos } } = analisarConformidadeCLT(
     escala.filter((dia) => dia.data >= inicioSemanas && dia.data <= fimSemanas),
     { tipoEscala },
-  ).cargaSemanal;
+  );
   const interjornada = analisarInterjornadaEscala(escala).violacoes.filter((v) => v.dataTurnoAtual.startsWith(prefixoMes));
   const setimoDia = analisarSetimoDiaConsecutivo(escala).violacoes.filter((v) => v.data.startsWith(prefixoMes));
   const alertas = [
     ...interjornada.map((v) => `Descanso de ${formatarHoras(v.descansoHoras)} entre jornadas em ${formatarDataBR(v.dataTurnoAtual)} (mínimo 11h).`),
     ...(setimoDia.length > 0 ? [`7º dia seguido sem folga em ${formatarDataBR(setimoDia[0].data)}.`] : []),
+    ...(semanasSemDoisDescansos.length > 0 ? [mensagemSemDoisDescansos(semanasSemDoisDescansos)] : []),
     ...(carga.conforme ? [] : [tipoEscala === '12x36'
-      ? `Média semanal de ${formatarHoras(carga.cargaTotal)}, acima do limite de ${CARGA_SEMANAL_MAXIMA_HORAS}h.`
-      : `Semana de ${formatarHoras(carga.cargaTotal)}, acima do limite de ${CARGA_SEMANAL_MAXIMA_HORAS}h (${carga.semanaAnalisada}).`]),
+      ? `Média semanal de ${formatarHoras(carga.cargaTotal)}, acima do limite de ${carga.limite}h.`
+      : `Semana de ${formatarHoras(carga.cargaTotal)}, acima do limite de ${carga.limite}h (${carga.semanaAnalisada}).`]),
   ];
   return {
     conforme: alertas.length === 0,

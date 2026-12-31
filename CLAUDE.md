@@ -26,7 +26,7 @@ Sistema de gestão de spa/clínica (agenda, bloqueios, equipe, escala, clientes,
 - **Concorrência:** gravações de agenda, totem, escala, trocas de turno e clientes usam travas por chave dentro de transação (`transacaoComTravas`). Conflito → 409; espera longa → 503. Edições levam a versão do registro.
 - **Sessão:** cookie HttpOnly; toda escrita exige header `X-Requested-With` (CSRF).
 - **LGPD/privacidade:** telefone/CPF mascarados conforme papel; comissão só para supervisor; acesso ao histórico do cliente é auditado; logs passam por `shared/redact.ts`.
-- **Escala:** 6x1 aceita uma folga comum por semana (seg–dom); feriados e ausências do RH não contam. `turnoPadrao` do colaborador vale nos dias de trabalho, ajuste do dia tem prioridade.
+- **Escala:** 6x1 aceita até duas folgas comuns por semana (seg–dom); feriados e ausências do RH não contam. O totem segue a escala do contrato + ajustes (`escalaService.ts`); a agenda interna só avisa na folga do contrato. `turnoPadrao` do colaborador vale nos dias de trabalho, ajuste do dia tem prioridade.
 - **Tempo real:** `db_updated` informa escopos alterados (`shared/escopos.ts`); conexões sem login (totem/TV) recebem só aviso vazio.
 - Fuso de Brasília para datas/horários da agenda.
 - Pagamento e WhatsApp: adapters HTTP genéricos, desligados por padrão (ver README).

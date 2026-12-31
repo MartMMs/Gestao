@@ -162,7 +162,7 @@ describe('corrigirViolacoesClt (Propor folgas na grade do painel de conformidade
     escala[noite] = { ...escala[noite], turno: '14:00-23:00', horaInicio: '14:00', horaFim: '23:00' };
     expect(analisarMes(escala, '2026-11-', '6x1').conforme).toBe(false);
 
-    const ajustes = corrigirViolacoesClt('c1', escala, '2026-11-', '6x1');
+    const ajustes = corrigirViolacoesClt('c1', escala, '2026-11-', '2026-11-01', '6x1');
     expect(ajustes.length).toBeGreaterThan(0);
     expect(ajustes.every((a) => a.data.startsWith('2026-11-') && a.tipo === 'folga' && a.colaboradorId === 'c1')).toBe(true);
     const corrigida = escala.map((dia) => (ajustes.some((a) => a.data === dia.data)
@@ -171,8 +171,26 @@ describe('corrigirViolacoesClt (Propor folgas na grade do painel de conformidade
     expect(analisarMes(corrigida, '2026-11-', '6x1').conforme).toBe(true);
   });
 
+  it('6x1 depois de 16/12/2026: propõe a segunda folga de cada semana e a escala fica sem alerta', () => {
+    // Fevereiro de 2027 vai de segunda (01) a domingo (28): quatro semanas inteiras
+    const escala = mes('6x1', '2027-01-01', 90);
+    expect(analisarMes(escala, '2027-02-', '6x1').alertas.join()).toContain('Menos de 2 folgas');
+    const datas = new Set(corrigirViolacoesClt('c1', escala, '2027-02-', '2027-02-01', '6x1').map((a) => a.data));
+    expect(datas.size).toBeGreaterThan(0);
+    const corrigida = escala.map((dia) => (datas.has(dia.data) ? { ...dia, tipo: 'folga' as const, turno: undefined, horaInicio: undefined, horaFim: undefined } : dia));
+    expect(analisarMes(corrigida, '2027-02-', '6x1').conforme).toBe(true);
+  });
+
+  it('não propõe folga em dia que já passou: o servidor recusaria', () => {
+    const escala = mes('6x1', '2027-01-01', 90);
+    const datas = corrigirViolacoesClt('c1', escala, '2027-02-', '2027-02-17', '6x1').map((a) => a.data);
+    expect(datas.length).toBeGreaterThan(0);
+    expect(datas.every((data) => data >= '2027-02-17')).toBe(true);
+    expect(corrigirViolacoesClt('c1', escala, '2027-02-', '2027-03-01', '6x1')).toEqual([]);
+  });
+
   it('escala conforme não recebe proposta', () => {
-    expect(corrigirViolacoesClt('c1', mes('6x1', '2026-10-01', 92), '2026-11-', '6x1')).toEqual([]);
+    expect(corrigirViolacoesClt('c1', mes('6x1', '2026-10-01', 92), '2026-11-', '2026-11-01', '6x1')).toEqual([]);
   });
 });
 

@@ -35,7 +35,7 @@ const criarComFolgaNaQuarta = async (request: APIRequestContext, segunda: string
   });
   expect(r.status(), await r.text()).toBe(201);
   const id = (await r.json()).id as string;
-  // Trabalho primeiro e a folga de quarta por último: a 6x1 recusa uma 2ª folga na semana (a do rodízio, ex.: domingo)
+  // Trabalho primeiro e a folga de quarta por último: a semana fica com a quarta como única folga
   for (const i of [0, 1, 3, 4, 5, 6, 2]) {
     const tipo = i === 2 ? 'folga' : 'trabalho';
     const dia = await request.post(`${apiBase()}/escala/override`, { headers: admin, data: { colaboradorId: id, data: somar(segunda, i), tipo, ...(tipo === 'trabalho' ? { turno: '08:00-17:00' } : {}) } });
